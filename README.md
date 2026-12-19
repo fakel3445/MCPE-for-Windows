@@ -1,4 +1,4 @@
-# MCPE для Windows c Gamespace
+# MCPE для Windows
 ## Как собрать ?
  - Установите Microsoft Visual Studio 2012
  - Откройте проект и настройте конфигурацию сборки
