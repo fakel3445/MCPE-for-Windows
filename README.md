@@ -1,4 +1,4 @@
-# MCPE для Windows
+# MCPE для Windows и MacOS 10.4-10.15
 ## Как собрать ?
  - Установите Microsoft Visual Studio 2012
  - Откройте проект и настройте конфигурацию сборки
