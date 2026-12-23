@@ -56,7 +56,7 @@ SynchedEntityData::DataList SynchedEntityData::unpack( IDataInput* input )
 
 	int currentHeader = input->readByte();
 
-	while (currentHeader != EOF_MARKER) {
+	while (currentHeader != EOF_MARKER && input->bytesLeft() > 0) {
 		// split type and id
 		int itemType = (currentHeader & TYPE_MASK) >> TYPE_SHIFT;
 		int itemId = (currentHeader & MAX_ID_VALUE);
@@ -84,7 +84,9 @@ SynchedEntityData::DataList SynchedEntityData::unpack( IDataInput* input )
 			int id = input->readShort();
 			int count = input->readByte();
 			int auxValue = input->readShort();
-			item = new DataItem2<ItemInstance>(itemType, itemId, ItemInstance(id, count, auxValue));
+			ItemInstance ii(id, count, auxValue);
+			if (!ii.isValid()) ii = ItemInstance();
+			item = new DataItem2<ItemInstance>(itemType, itemId, ii);
 			}
 			break;
 		case TYPE_POS: {
@@ -95,7 +97,7 @@ SynchedEntityData::DataList SynchedEntityData::unpack( IDataInput* input )
 			}
 			break;
 		}
-		result.push_back(item);
+		if (item) result.push_back(item);	// (unknown type: nothing was read for it, skip)
 
 		currentHeader = input->readByte();
 	}

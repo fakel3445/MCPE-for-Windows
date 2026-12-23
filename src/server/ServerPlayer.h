@@ -3,6 +3,7 @@
 
 #include "../world/entity/player/Player.h"
 #include "../world/inventory/BaseContainerMenu.h"
+#include "../world/level/tile/ChestTile.h"
 
 class Minecraft;
 class FurnaceTileEntity;
@@ -31,6 +32,7 @@ public:
 	void openFurnace(FurnaceTileEntity* furnace);
 	void closeContainer();
 	void doCloseContainer();
+	void releaseChest(); // the chest lid closes (also called when the guest leaves)
 
 	bool hasResource( int id );
 	//
@@ -50,6 +52,7 @@ private:
 	Minecraft* _mc;
     int _sentHealth;
 	int _containerCounter;
+	ChestOpenTicket _chestTicket;
 };
 
 #endif /*ServerPlayer_H__*/

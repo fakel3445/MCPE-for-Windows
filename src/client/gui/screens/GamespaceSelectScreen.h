@@ -3,7 +3,7 @@
 
 #include <vector>
 #include "../Screen.h"
-#include "../components/Button.h"
+#include "../Ui072.h"
 #include "../../gamespace/Gamespace.h"
 
 /** Lists the worlds and screenshots (on this PC and on the Gamespace server) so the player can
@@ -20,17 +20,20 @@ public:
 	virtual void render(int xm, int ym, float a);
 	virtual void buttonClicked(Button* button);
 	virtual void mouseClicked(int x, int y, int buttonNum);
+	virtual void mouseWheel(int dy);
 	virtual void keyPressed(int eventKey);
 	virtual bool handleBackEvent(bool isDown);
 
 private:
 	void goBack();
 	int rowsPerPage();
-	int listTop();
+	int pageCount();
+	float rowScale();
 	std::vector<GsItem> selected(bool forUpload);
 
-	Touch::THeader bHeader;
-	Touch::TButton bBack, bAll, bUp, bDown, bRefresh, bPrev, bNext;
+	Btn072 bBack, bAll, bUp, bDown, bRefresh, bPrev, bNext;
+	int headerH, panelX, panelY, panelW, panelH;
+	int listTop, listBottom, rowH, statusY;
 	std::vector<GsItem> items;
 	std::vector<char> checked;
 	bool loaded;

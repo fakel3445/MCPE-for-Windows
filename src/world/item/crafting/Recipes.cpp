@@ -38,6 +38,19 @@ Recipes::Recipes()
 
 		definition('#', Item::paper));
 
+	addShapedRecipe(ItemInstance(Item::camera), //
+		"###", //
+		"#X#", //
+		"###", //
+
+		definition('#', Item::ironIngot, 'X', Tile::glass));
+
+	addShapedRecipe(ItemInstance(Item::portfolio), //
+		"B", //
+		"L", //
+
+		definition('B', Item::book, 'L', Item::leather));
+
 	addShapedRecipe(ItemInstance(Tile::fence, 2), //
 		"###", //
 		"###", //
@@ -177,14 +190,14 @@ Recipes::Recipes()
 
 		definition('#', Tile::wood, 'X', Item::stick));
 
-	//addShapedRecipe(ItemInstance(Item::cake, 1), //
-	//	"AAA", //
-	//	"BEB", //
-	//	"CCC", //
+	addShapedRecipe(ItemInstance(Item::cake, 1), //
+		"AAA", //
+		"BEB", //
+		"CCC", //
 
-	//	definition(	'A', Item::milk,//
-	//				'B', Item::sugar,//
-	//				'C', Item::wheat, 'E', Item::egg));
+		definition(	'A', Item::milk,//
+					'B', Item::sugar,//
+					'C', Item::wheat, 'E', Item::egg));
 
 	addShapedRecipe(ItemInstance(Item::sugar, 1), //
 		"#", //
@@ -273,11 +286,11 @@ Recipes::Recipes()
 
 	//	'#', Tile::stoneBrick, 'B', Item::blazeRod);
 
-	//addShapedRecipe(ItemInstance(Tile::litPumpkin, 1), //
-	//	"A", //
-	//	"B", //
+	addShapedRecipe(ItemInstance(Tile::litPumpkin, 1), //
+		"A", //
+		"B", //
 
-	//	definition('A', Tile::pumpkin, 'B', Tile::torch));
+		definition('A', Tile::pumpkin, 'B', Tile::torch));
 
 	//addShapedRecipe(ItemInstance(Item::minecart_chest, 1), //
 	//	"A", //
@@ -291,11 +304,18 @@ Recipes::Recipes()
 
 	//	definition('A', Tile::furnace, 'B', Item::minecart));
 
-	//addShapedRecipe(ItemInstance(Item::boat, 1), //
-	//	"# #", //
-	//	"###", //
+	addShapedRecipe(ItemInstance(Item::boat, 1), //
+		"# #", //
+		"###", //
 
-	//	definition('#', Tile::wood));
+		definition('#', Tile::wood));
+
+	// not in the original game (saddles were only found as loot there): 5 leather and an iron ingot
+	addShapedRecipe(ItemInstance(Item::saddle, 1), //
+		"XXX", //
+		"X#X", //
+
+		definition('X', Item::leather, '#', Item::ironIngot));
 
 	//addShapedRecipe(ItemInstance(Item::bucket_empty, 1), //
 	//	"# #", //
@@ -362,12 +382,13 @@ Recipes::Recipes()
 
 		definition('#', Item::stick, 'X', Tile::cloth));
 
-	//addShapedRecipe(ItemInstance(Item::apple_gold, 1), //
-	//	"###", //
-	//	"#X#", //
-	//	"###", //
+	// golden apple: 8 gold ingots around an apple
+	addShapedRecipe(ItemInstance(Item::apple_gold, 1), //
+		"###", //
+		"#X#", //
+		"###", //
 
-	//	definition('#', Tile::goldBlock, 'X', Item::apple));
+		definition('#', Item::goldIngot, 'X', Item::apple));
 
 	//addShapedRecipe(ItemInstance(Tile::lever, 1), //
 	//	"X", //
@@ -388,19 +409,19 @@ Recipes::Recipes()
 	//	definition('#', Tile::notGate_on, 'X', Item::redStone, 'I', Tile::rock));
 
 
-	//addShapedRecipe(ItemInstance(Item::clock, 1), //
-	//	" # ", //
-	//	"#X#", //
-	//	" # ", //
+	addShapedRecipe(ItemInstance(Item::clock, 1), //
+		" # ", //
+		"#X#", //
+		" # ", //
 
-	//	definition('#', Item::goldIngot, 'X', Item::redStone));
+		definition('#', Item::goldIngot, 'X', Item::redStone));
 
-	//addShapedRecipe(ItemInstance(Item::compass, 1), //
-	//	" # ", //
-	//	"#X#", //
-	//	" # ", //
+	addShapedRecipe(ItemInstance(Item::compass, 1), //
+		" # ", //
+		"#X#", //
+		" # ", //
 
-	//	definition('#', Item::ironIngot, 'X', Item::redStone));
+		definition('#', Item::ironIngot, 'X', Item::redStone));
 
 	//addShapedRecipe(ItemInstance(Item::map, 1), //
 	//	"###", //
@@ -460,12 +481,7 @@ Recipes::Recipes()
 
 	//addShapelessRecipe(ItemInstance(Item::eyeOfEnder, 1), //
 	//	Item::enderPearl, Item::blazePowder);
-	addShapedRecipe(ItemInstance(Tile::netherReactor, 1), //
-		"X#X", //
-		"X#X", //
-		"X#X", //
-
-		definition('#', Item::emerald, 'X', Item::ironIngot));
+	// (the Nether Reactor recipe is added by /old_nether, see setNetherReactorRecipe)
 
 	LOGI("%d recipes\n", (int)recipes.size());
 }
@@ -602,6 +618,32 @@ void Recipes::teardownRecipes()
 const RecipeList& Recipes::getRecipes()
 {
 	return recipes;
+}
+
+// The recipe of the Nether Reactor Core only exists in worlds where /old_nether was used.
+/*static*/
+void Recipes::setNetherReactorRecipe(bool enabled)
+{
+	Recipes* r = getInstance();
+	if (!r) return;
+
+	// look for it (it is the only recipe that makes this block)
+	int found = -1;
+	for (unsigned int i = 0; i < r->recipes.size(); ++i) {
+		if (r->recipes[i]->getResultItem().id == Tile::netherReactor->id) { found = (int)i; break; }
+	}
+
+	if (enabled && found < 0) {
+		r->addShapedRecipe(ItemInstance(Tile::netherReactor, 1), //
+			"X#X", //
+			"X#X", //
+			"X#X", //
+
+			definition('#', Item::emerald, 'X', Item::ironIngot));
+	} else if (!enabled && found >= 0) {
+		delete r->recipes[found];
+		r->recipes.erase(r->recipes.begin() + found);
+	}
 }
 
 ItemInstance Recipes::getItemFor( CraftingContainer* craftSlots )

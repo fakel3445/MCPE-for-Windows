@@ -72,6 +72,12 @@ public:
 			return instance;
 		}
 
+		// water cannot be placed in the Nether, the bucket stays full
+		if (content == 1 && level->dimension != NULL && level->dimension->ultraWarm) {
+			player->displayClientMessage("Water evaporates in the Nether");
+			return instance;
+		}
+
 		// pour it out: into the clicked block if it is replaceable, otherwise next to it
 		int x = hit.x, y = hit.y, z = hit.z;
 		const Material* hm = level->getMaterial(x, y, z);

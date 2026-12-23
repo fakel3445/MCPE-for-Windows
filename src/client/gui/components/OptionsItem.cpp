@@ -5,6 +5,7 @@
 #include "../../../platform/input/Mouse.h"
 #include "../../../platform/time.h"
 #include "../Font.h"
+#include "../Ui072.h"
 #include "../../../locale/I18n.h"
 #include "../../../AppPlatform.h"
 #include "../../renderer/Textures.h"
@@ -32,27 +33,22 @@ TextField::~TextField() {
 void TextField::render( Minecraft* minecraft, int xm, int ym ) {
 	const bool hasFocus = (_focused == this);
 
-	// background (dark bar) and, while editing, a light outline
-	minecraft->textures->loadAndBindTexture("gui/touchgui.png");
-	glColor4f2(1, 1, 1, 1);
-	if (hasFocus) {
-		blit(x - 1, y - 1, 0, 0, width + 2, height + 2, 66, 26);
-		glColor4f2(0.25f, 0.25f, 0.25f, 1);
-	}
-	blit(x, y, 66, 0, width, height, 66, 26);
-	glColor4f2(1, 1, 1, 1);
+	// dark box; while editing it gets a light outline
+	Ui072::g().field(x, y, width, height, hasFocus);
 
 	std::string shown = _value? *_value : std::string();
 	if (_masked) shown = std::string(shown.length(), '*');
 	if (hasFocus && ((getTimeMs() / 500) % 2) == 0)
 		shown += "_"; // blinking cursor
 
-	// if the text is too long for the box, show its end
-	const int maxTextWidth = width - 16;
-	while (shown.length() > 1 && minecraft->font->width(shown) > maxTextWidth)
+	// the text follows the window size; if it is too long for the box, show its end
+	float sc = Ui072::textScale(minecraft);
+	if (sc * 8 > height - 4) sc = (float)(height - 4) / 8.0f;
+	const int maxTextWidth = width - 10;
+	while (shown.length() > 1 && Ui072::textWidth(minecraft, shown, sc) > maxTextWidth)
 		shown.erase(0, 1);
 
-	minecraft->font->draw(shown, (float)x + 8, (float)y + (height - 8) / 2, 0xffffffff, false);
+	Ui072::g().textPlain(minecraft, shown, x + 5, y + height / 2, 0xffffffff, sc);
 }
 
 void TextField::mouseClicked( Minecraft* minecraft, int mx, int my, int buttonNum ) {
@@ -131,12 +127,10 @@ static int currentLanguageIndex(Minecraft* minecraft) {
 }
 
 void LanguageButton::render( Minecraft* minecraft, int xm, int ym ) {
-	minecraft->textures->loadAndBindTexture("gui/touchgui.png");
-	glColor4f2(1, 1, 1, 1);
-	blit(x, y, 66, 0, width, height, 66, 26);
-	std::string name = LANG_NAMES[currentLanguageIndex(minecraft)];
-	int tw = minecraft->font->width(name);
-	minecraft->font->draw(name, (float)(x + (width - tw) / 2), (float)y + (height - 8) / 2, 0xffffffff, false);
+	Ui072& ui = Ui072::g();
+	ui.button(x, y, width, height, false, true, pointInside(xm, ym));
+	const std::string name = LANG_NAMES[currentLanguageIndex(minecraft)];
+	ui.textCentered(minecraft, Ui072::fit(minecraft, name, width - 4, 1.0f), x + width / 2, y + (height - 2) / 2, Ui072::TEXT, 1.0f);
 }
 
 void LanguageButton::mouseClicked( Minecraft* minecraft, int mx, int my, int buttonNum ) {

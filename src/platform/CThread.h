@@ -7,7 +7,7 @@
 #ifndef _OX_CORE_CTHREAD_H_
 #define _OX_CORE_CTHREAD_H_
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	#include <windows.h>
 #endif
 
@@ -31,9 +31,14 @@ typedef void *( * pthread_fn )( void * );
 		virtual ~CThread();
 		
 		static void sleep( const unsigned int millis );
+	#ifdef MCPE_WEB
+		// Runs the oldest queued job (blocking). Returns false if there was none.
+		static bool runPending();
+		static bool hasPending();
+	#endif
 	
 	private:
-	#ifdef WIN32
+	#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 		LPTHREAD_START_ROUTINE		mp_threadFunc;
 		DWORD						m_threadID;
 		HANDLE						m_threadHandle;
@@ -46,6 +51,13 @@ typedef void *( * pthread_fn )( void * );
 	#ifdef MACOSX
 		TaskProc					mp_threadFunc;
 		MPTaskID					m_threadID;
+	#endif
+	#ifdef MCPE_WEB
+		// Browser build: no threads. The job is queued and run by CThread::runPending()
+		// on the main thread (one job per call, called by the main loop between two frames).
+		pthread_fn					mp_threadFunc;
+		void*						mp_param;
+		bool						m_queued;
 	#endif
 	
 	};

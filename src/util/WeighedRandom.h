@@ -37,6 +37,7 @@ public:
 
     template <typename T>
     static const WeighedRandomItem* getRandomItem(Random* random, const T& items, int totalWeight) {
+        if (totalWeight <= 0) return NULL;	// empty list / all weights 0: nextInt(0) would divide by zero
         int selection = random->nextInt(totalWeight);
         for (typename T::const_iterator it = items.begin(); it != items.end(); ++it) {
             selection -= it->randomWeight;
@@ -53,6 +54,7 @@ public:
 
 	template <typename T>
     static int getRandomItemIndex(Random* random, const T& items, int totalWeight) {
+        if (totalWeight <= 0) return -1;
         int selection = random->nextInt(totalWeight);
         for (unsigned int i = 0; i < items.size(); ++i) {
 			selection -= items[i].randomWeight;

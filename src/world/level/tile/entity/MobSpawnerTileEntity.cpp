@@ -8,13 +8,36 @@
 #include "../../../item/Item.h"
 #include "../../../item/ItemInstance.h"
 #include "../../../phys/AABB.h"
+#include "../../../../nbt/CompoundTag.h"
+#include "../../../entity/Mob.h"
 #include <vector>
 #include <math.h>
 
 MobSpawnerTileEntity::MobSpawnerTileEntity()
 :	super(TileEntityType::MobSpawner),
+	boost(0),
+	displayMob(NULL),
+	displayKind(0),
 	delay(20)
 {
+	rendererId = TR_SPAWNER_RENDERER;
+}
+
+MobSpawnerTileEntity::~MobSpawnerTileEntity() {
+	delete displayMob;
+}
+
+bool MobSpawnerTileEntity::save(CompoundTag* tag) {
+	super::save(tag);
+	tag->putInt("Boost", boost);
+	return true;
+}
+
+void MobSpawnerTileEntity::load(CompoundTag* tag) {
+	super::load(tag);
+	boost = tag->getInt("Boost");
+	if (boost < 0) boost = 0;
+	if (boost > MAX_BOOST) boost = MAX_BOOST;
 }
 
 int MobSpawnerTileEntity::kindForItem(const ItemInstance& i) {
@@ -39,6 +62,7 @@ int MobSpawnerTileEntity::mobTypeFor(int kind) {
 	case 6: return MobTypes::Chicken;
 	case 7: return MobTypes::Cow;
 	case 8: return MobTypes::Sheep;
+	case 9: return MobTypes::PigZombie;	// only from world generation (Nether rooms)
 	}
 	return 0;
 }
@@ -46,7 +70,8 @@ int MobSpawnerTileEntity::mobTypeFor(int kind) {
 void MobSpawnerTileEntity::tick() {
 	if (!level || level->isClientSide) return;
 	if (--delay > 0) return;
-	delay = 200 + level->random.nextInt(600);
+	delay = (200 + level->random.nextInt(600)) / (1 + boost);
+	if (delay < 10) delay = 10;
 
 	int kind = level->getData(x, y, z);
 	int type = mobTypeFor(kind);
@@ -63,7 +88,7 @@ void MobSpawnerTileEntity::tick() {
 	const EntityList& list = level->getEntities(NULL, area);
 	for (unsigned int i = 0; i < list.size(); ++i)
 		if (list[i]->isMob() && list[i]->getEntityTypeId() == type) ++same;
-	if (same >= 6) return;
+	if (same >= 6 + boost / 2) return;
 
 	int count = 1 + level->random.nextInt(3);
 	for (int n = 0; n < count; ++n) {

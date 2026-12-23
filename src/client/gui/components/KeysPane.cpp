@@ -3,6 +3,7 @@
 #include "OptionsItem.h"
 #include "KeyNames.h"
 #include "../Font.h"
+#include "../Ui072.h"
 #include "../../Minecraft.h"
 #include "../../Options.h"
 #include "../../../locale/I18n.h"
@@ -19,16 +20,14 @@ KeyBindButton::KeyBindButton(int index, int w, int h)
 
 void KeyBindButton::render(Minecraft* minecraft, int xm, int ym)
 {
-	minecraft->textures->loadAndBindTexture("gui/touchgui.png");
+	// the same beige button as the other buttons of the settings (language, "Open", ...);
+	// it looks pressed while it waits for the new key
+	Ui072& ui = Ui072::g();
 	const bool isWaiting = (waiting == this);
-	if (isWaiting) glColor4f2(1.0f, 0.85f, 0.3f, 1);
-	else if (pointInside(xm, ym)) glColor4f2(0.8f, 0.8f, 1.0f, 1);
-	else glColor4f2(1, 1, 1, 1);
-	blit(x, y, 66, 0, width, height, 66, 26);
-	glColor4f2(1, 1, 1, 1);
+	ui.button(x, y, width, height, isWaiting, true, pointInside(xm, ym));
 	std::string text = isWaiting ? "> ? <" : keyName(minecraft->options.keyMappings[index]->key);
-	int tw = minecraft->font->width(text);
-	minecraft->font->draw(text, (float)(x + (width - tw) / 2), (float)y + (height - 8) / 2, isWaiting ? 0xffffd060 : 0xffffffff, false);
+	ui.textCentered(minecraft, Ui072::fit(minecraft, text, width - 4, 1.0f), x + width / 2, y + (height - 2) / 2,
+		isWaiting ? 0xffffd060 : (int)Ui072::TEXT, 1.0f);
 }
 
 void KeyBindButton::mouseClicked(Minecraft* minecraft, int mx, int my, int buttonNum)
@@ -66,12 +65,9 @@ class ResetButton: public GuiElement
 public:
 	ResetButton(int w, int h) : GuiElement(true, true, 0, 0, w, h) {}
 	virtual void render(Minecraft* minecraft, int xm, int ym) {
-		minecraft->textures->loadAndBindTexture("gui/touchgui.png");
-		if (pointInside(xm, ym)) glColor4f2(0.8f, 0.8f, 1.0f, 1); else glColor4f2(1, 1, 1, 1);
-		blit(x, y, 66, 0, width, height, 66, 26);
-		glColor4f2(1, 1, 1, 1);
-		std::string t = I18n::get("keys.reset");
-		minecraft->font->draw(t, (float)(x + (width - minecraft->font->width(t)) / 2), (float)y + (height - 8) / 2, 0xffffffff, false);
+		Ui072& ui = Ui072::g();
+		ui.button(x, y, width, height, false, true, pointInside(xm, ym));
+		ui.textCentered(minecraft, Ui072::fit(minecraft, I18n::get("keys.reset"), width - 4, 1.0f), x + width / 2, y + (height - 2) / 2, Ui072::TEXT, 1.0f);
 	}
 	virtual void mouseClicked(Minecraft* minecraft, int mx, int my, int buttonNum) {
 		if (buttonNum == MouseAction::ACTION_LEFT && pointInside(mx, my)) { KeyBindButton::waiting = NULL; actReset(minecraft); }
@@ -90,7 +86,7 @@ KeysPane::KeysPane(Minecraft* minecraft)
 	static const int order[Options::NUM_REMAPPABLE_KEYS] = { 0, 2, 1, 3, 4, 5, 6, 7, 8 };
 	for (int n = 0; n < Options::NUM_REMAPPABLE_KEYS; ++n) {
 		int i = order[n];
-		group.addChild(new OptionsItem(I18n::get(labels[i]), new KeyBindButton(i, 90, 12)));
+		group.addChild(new OptionsItem(I18n::get(labels[i]), new KeyBindButton(i, 90, 16)));
 	}
-	group.addChild(new OptionsItem("", new ResetButton(90, 12)));
+	group.addChild(new OptionsItem("", new ResetButton(90, 16)));
 }

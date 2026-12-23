@@ -36,7 +36,7 @@ const int rgbActive = 0xfff0f0f0;
 const int rgbInactive = 0xc0635558;
 const int rgbInactiveShadow = 0xc0aaaaaa;
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 	static const float BorderPixels = 4;
 	#ifdef DEMO_MODE
 		static const float BlockPixels = 22;
@@ -143,7 +143,7 @@ void FurnaceScreen::setupPositions() {
 	const int realBx = (paneWidth - realWidth) / 2;
 
 	inventoryPaneRect = IntRectangle(realBx,
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 		26 + By - ((width==240)?1:0), realWidth, ((width==240)?1:0) + height-By-By-28);
 #else
 		26 + By, realWidth, height-By-By-28);
@@ -201,8 +201,10 @@ void FurnaceScreen::handleRenderPane(Touch::InventoryPane* pane, Tesselator& t, 
 			heldMs = ms;
 			
 			const ItemInstance* item = inventoryItems[id];
-			int count = (item && !item->isNull())? item->count : 0;
-			float maxHoldMs = item? 700 + 10 * item->count: MaxHoldMs;
+			// creative: the items of the palette count as full stacks
+			const int base = (item && minecraft->player->inventory->isCreative())? item->getMaxStackSize() : (item? item->count : 0);
+			int count = (item && !item->isNull())? base : 0;
+			float maxHoldMs = item? 700 + 10 * base: MaxHoldMs;
 
 			if (count > 1 && canMoveToFurnace(id, item)) {
 				float share = (heldMs-MinChargeMs) / maxHoldMs;
@@ -491,7 +493,9 @@ void FurnaceScreen::drawSlotItemAt( Tesselator& t, const ItemInstance* item, int
 }
 
 ItemInstance FurnaceScreen::moveOver(const ItemInstance* item, int maxCount) {
-	int wantedCount = item->count * percent / 100;
+	// creative: items come from the endless palette (nothing is used up there), a held press takes a share of a full stack
+	const int base = minecraft->player->inventory->isCreative()? item->getMaxStackSize() : item->count;
+	int wantedCount = base * percent / 100;
 	if (!wantedCount || heldMs < MinChargeMs)
 		wantedCount = 1;
 

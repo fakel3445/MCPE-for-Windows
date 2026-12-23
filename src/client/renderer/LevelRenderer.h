@@ -43,6 +43,7 @@ public:
 	void renderDebug(const AABB& b, float a) const;
 
 	void renderSky(float alpha);
+	void renderSunAndMoon(float alpha);
 	void renderClouds(float alpha);
 	void renderEntities(Vec3 cam, Culler* culler, float a);
     void renderSameAsLast(int layer, float alpha);
@@ -73,6 +74,9 @@ public:
 	void onGraphicsReset();
 private:
 	void generateSky();
+	void generateStars();
+	void renderSunriseGlow(float alpha);
+	void renderStars(float alpha);
 
 	int  renderChunks(int from, int to, int layer, float alpha);
 	void resortChunks(int xc, int yc, int zc);
@@ -124,6 +128,7 @@ private:
 	GLuint* chunkBuffers;
 	GLuint skyBuffer;
 	int skyVertexCount;
+	std::vector<float> starVertices;	// x, y, z of the quads of the stars (option "beautiful skies")
 
 //    /*public*/ std::vector<TileEntity*> renderableTileEntities;
     Textures* textures;

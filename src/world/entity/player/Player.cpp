@@ -37,6 +37,11 @@ Player::Player(Level* level, bool isCreative)
 	guestRestored(false),
 	playerHasRespawnPosition(false),
 	hasFakeInventory(false),
+	fishingHookId(0),
+	inPortal(false),
+	portalTime(0),
+	oPortalTime(0),
+	portalCooldown(0),
 	containerMenu(NULL),
 	useItemDuration(0),
 	playerIsSleeping(false),
@@ -71,6 +76,8 @@ Player::Player(Level* level, bool isCreative)
     textureName = "mob/char.png";
 	entityData.define(DATA_PLAYER_FLAGS_ID, (PlayerFlagIDType) 0);
 	entityData.define(DATA_BED_POSITION_ID, Pos());
+	entityData.define(DATA_ABSORPTION_ID, (SynchedEntityData::TypeChar) 0);
+	absorptionTicks = 0;
 	//entityData.define(DATA_PLAYER_RUNNING_ID, (SynchedEntityData::TypeChar) 0);
 }
 
@@ -229,6 +236,8 @@ bool Player::isBlockingPose() {
 }
 
 void Player::tick() {
+	if (absorptionTicks > 0 && --absorptionTicks == 0)
+		entityData.set<SynchedEntityData::TypeChar>(DATA_ABSORPTION_ID, 0);
 	if (level && !level->isClientSide) {
 		if (lastTickY < -9000 || fabsf(y - lastTickY) < 0.002f || isInWater() || onLadder() || abilities.flying) fallPeakY = y;
 		else if (y > fallPeakY) fallPeakY = y;
@@ -496,9 +505,11 @@ void Player::die(Entity* source) {
 void Player::reset() {
 	super::reset();
 	this->_init();
+	entityData.set<SynchedEntityData::TypeChar>(DATA_ABSORPTION_ID, 0); // the golden hearts are gone after dying
 }
 
 void Player::_init() {
+	absorptionTicks = 0;
 	oBob = bob = 0;
 	swinging = 0;
 	swingTime = 0;
@@ -677,6 +688,30 @@ void Player::setDefaultHeadHeight() {
     heightOffset = 1.62f;
 }
 
+int Player::getAbsorption() const {
+	return entityData.getByte(DATA_ABSORPTION_ID);
+}
+
+void Player::setAbsorption(int hp, int ticks) {
+	if (hp < 0) hp = 0;
+	if (hp > 20) hp = 20;
+	entityData.set<SynchedEntityData::TypeChar>(DATA_ABSORPTION_ID, (SynchedEntityData::TypeChar) hp);
+	absorptionTicks = hp > 0 ? ticks : 0;
+}
+
+void Player::actuallyHurt(int dmg) {
+	if (!bypassArmor) {
+		dmg = getDamageAfterArmorAbsorb(dmg);
+	}
+	int extra = getAbsorption();
+	if (extra > 0 && dmg > 0) {
+		const int used = Mth::Min(extra, dmg);
+		entityData.set<SynchedEntityData::TypeChar>(DATA_ABSORPTION_ID, (SynchedEntityData::TypeChar) (extra - used));
+		dmg -= used;
+	}
+	health -= dmg;
+}
+
 bool Player::isHurt() {
 	return health > 0 && health < getMaxHealth();
 }
@@ -733,7 +768,10 @@ void Player::interact(Entity* entity) {
     if (entity->interact(this)) return;
 	ItemInstance* item = inventory->getSelected();
 	if (item != NULL && entity->isMob()) {
+		const int countBefore = item->count;
         item->interactEnemy((Mob*)entity);
+		// creative: the item (a saddle, say) is not used up
+		if (abilities.instabuild) item->count = countBefore;
         if (item->count <= 0) {
             //item.snap(this);
             inventory->clearSlot(inventory->selected);
@@ -758,8 +796,11 @@ void Player::attack(Entity* entity) {
 	if (dmg > 0 && level && !level->isClientSide && entity->isMob() && isSwordItem(inventory->getSelected())
 		&& fallPeakY - y > 4.0f && y < lastTickY - 0.01f && !isInWater()) {
 		bool isPlayerVictim = entity->isPlayer();
-		entity->hurt(this, 10000);
-		if (((Mob*)entity)->health <= 0) {
+		Mob* victim = (Mob*)entity;
+		victim->invulnerableTime = 0;
+		if (victim->health > 1) victim->health = 1; // any damage that gets through armor kills
+		entity->hurt(this, 100);
+		if (victim->health <= 0) {
 			Achievements::grantTo(this, isPlayerVictim? "not_friends" : "goodbye");
 			fallPeakY = y;
 		}
@@ -969,3 +1010,12 @@ int Player::getArmorValue() {
     return val;
 }
 
+// Called by PortalTile::entityInside every tick the player overlaps a portal block.
+void Player::handleInsidePortal() {
+	if (portalCooldown > 0) {
+		// still "inside" after arriving: wait until the player has stepped out
+		portalCooldown = 10;
+		return;
+	}
+	inPortal = true;
+}

@@ -148,6 +148,9 @@ public:
 
     bool addEntity(Entity* e);
     void removeEntity(Entity* e);
+	// Takes a player out of this level WITHOUT removing/deleting it, so that it can be added to another level
+	// (used when changing dimension). Must not be called while the level is ticking its entities.
+	void detachPlayer(Player* p);
 	void removePlayer( Player* player );
     //void removeEntityImmediately(Entity* e);
 	//void removeAllPendingEntityRemovals();
@@ -168,6 +171,7 @@ public:
     float getTimeOfDay(float a);
 
 	float getSunAngle(float a);
+	int getMoonPhase(); // 0 = full moon ... 7, changes every game day
 	int getSkyDarken(float a);
 
 	Vec3 getFogColor(float a);

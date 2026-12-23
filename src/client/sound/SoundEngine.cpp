@@ -30,7 +30,7 @@ void SoundEngine::init( Minecraft* mc, Options* options )
 		loadLibrary();
 	}
 
-#if !defined(PRE_ANDROID23) && !defined(__APPLE__) && !defined(RPI)
+#if !defined(PRE_ANDROID23) && !(defined(__APPLE__) && !defined(MCPE_MAC)) && !defined(RPI)
 	sounds.add("step.cloth", SA_cloth1);
 	sounds.add("step.cloth", SA_cloth2);
 	sounds.add("step.cloth", SA_cloth3);
@@ -148,7 +148,7 @@ void SoundEngine::init( Minecraft* mc, Options* options )
 
 void SoundEngine::enable( bool status )
 {
-#if defined(__APPLE__)
+#if (defined(__APPLE__) && !defined(MCPE_MAC))
 	soundSystem.enable(status);
 #endif
 }
@@ -201,7 +201,7 @@ void SoundEngine::playUI(const std::string& name, float volume, float pitch) {
 	//volume *= 2.0f;
 	mc->platform()->playSound(name, volume, pitch);
 }
-#elif defined(__APPLE__)
+#elif (defined(__APPLE__) && !defined(MCPE_MAC))
 void SoundEngine::play(const std::string& name, float x, float y, float z, float volume, float pitch) {
 	if ((volume *= options->sound) <= 0) return;
 

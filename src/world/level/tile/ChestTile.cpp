@@ -104,6 +104,40 @@ ChestTileEntity* ChestTile::findPartnerEntity( ChestTileEntity* te )
 	return TileEntity::isType(o, TileEntityType::Chest) ? (ChestTileEntity*) o : NULL;
 }
 
+void ChestTile::acquireOpen( ChestTileEntity* te, ChestOpenTicket& ticket )
+{
+	ticket.n = 0;
+	ticket.level = NULL;
+	if (!te || !te->level || te->clientSideOnly) return;
+
+	ticket.level = te->level;
+	ChestTileEntity* partner = findPartnerEntity(te);
+	ChestTileEntity* list[2] = { te, partner };
+	for (int i = 0; i < 2; ++i) {
+		if (!list[i]) continue;
+		ticket.x[ticket.n] = list[i]->x;
+		ticket.y[ticket.n] = list[i]->y;
+		ticket.z[ticket.n] = list[i]->z;
+		++ticket.n;
+		list[i]->startOpen();
+	}
+}
+
+void ChestTile::releaseOpen( ChestOpenTicket& ticket )
+{
+	Level* level = ticket.level;
+	const int n = ticket.n;
+	ticket.n = 0;
+	ticket.level = NULL;
+	if (!level) return;
+
+	for (int i = 0; i < n; ++i) {
+		TileEntity* te = level->getTileEntity(ticket.x[i], ticket.y[i], ticket.z[i]);
+		if (TileEntity::isType(te, TileEntityType::Chest))
+			((ChestTileEntity*) te)->stopOpen();
+	}
+}
+
 void ChestTile::updateShape( LevelSource* level, int x, int y, int z )
 {
 	const float m = 0.025f;

@@ -40,10 +40,14 @@ public:
     void load(IDataInput* dis) /*throws IOException*/ {
         type = dis->readByte();
         int size = dis->readInt();
+		// damaged data (a list of 'end' tags takes no bytes at all, so it must be empty: it could claim two billion of them)
+		if (size < 0 || type == Tag::TAG_End || size > dis->bytesLeft())
+			size = 0;
 
         list.clear();// = List();
         for (int i = 0; i < size; i++) {
             Tag* tag = Tag::newTag(type, NullString);
+			if (!tag) break;		// unknown tag type
             tag->load(dis);
             list.insert(list.end(), tag);
         }

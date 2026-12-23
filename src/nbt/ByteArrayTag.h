@@ -20,6 +20,9 @@ typedef struct TagMemoryChunk {
 class ByteArrayTag: public Tag
 {
 	typedef Tag super;
+	// owns its buffer: must not be copied
+	ByteArrayTag(const ByteArrayTag&);
+	ByteArrayTag& operator=(const ByteArrayTag&);
 public:
     TagMemoryChunk data;
 
@@ -33,6 +36,10 @@ public:
 		data(data)
 	{
     }
+
+	~ByteArrayTag() {
+		delete[] (char*) data.data;
+	}
 
     char getId() const {
         return TAG_Byte_Array;
@@ -59,8 +66,9 @@ public:
     //@Override
     Tag* copy() const {
 		TagMemoryChunk chunk;
-        chunk.data = new char[data.len];
-		memcpy(chunk.data, data.data, data.len);
+		chunk.len = data.len;
+        chunk.data = new char[data.len > 0 ? data.len : 1];
+		if (data.len > 0 && data.data) memcpy(chunk.data, data.data, data.len);
         return new ByteArrayTag(getName(), chunk);
     }
 
@@ -71,7 +79,11 @@ public:
 
     void load(IDataInput* dis) /*throws IOException*/ {
         int length = dis->readInt();
-        data.data = new char[length];
+		if (length < 0 || length > dis->bytesLeft())	// damaged file: do not allocate garbage sizes
+			length = 0;
+		delete[] (char*) data.data;
+        data.data = new char[length > 0 ? length : 1];
+		data.len = length;
         dis->readBytes(data.data, length);
     }
 };

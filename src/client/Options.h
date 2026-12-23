@@ -51,6 +51,10 @@ public:
 		static const Option HIDE_JOYSTICK;    // hide the on-screen move buttons (touch mode)
 		static const Option AUTO_JUMP;        // jump up blocks automatically
 		static const Option VSYNC;            // vertical synchronization (PC)
+		static const Option PANORAMA;         // rotating panorama behind the menus
+		static const Option FANCY_GRAPHICS;   // leaves with holes, clouds
+		static const Option BEAUTIFUL_SKIES;  // sunrise / sunset glow and stars
+		static const Option ANIMATED_WATER;   // moving water texture
 
 		static const Option PIXELS_PER_MILLIMETER;
 
@@ -175,6 +179,9 @@ public:
 	bool hideJoystick;
 	bool vsync;
 	bool autoJump;
+	bool panorama;          // rotating panorama (gui/background/panorama_N.png) behind the menus
+	bool beautifulSkies;    // sunrise / sunset glow and stars at night
+	bool animatedWater;     // the water texture moves
 	bool useTouchScreen;
 	float pixelsPerMillimeter;
     Options(Minecraft* minecraft, const std::string& workingDirectory)
@@ -252,6 +259,10 @@ public:
 		if (option == &Option::HIDE_JOYSTICK) hideJoystick = !hideJoystick;
 		if (option == &Option::VSYNC) vsync = !vsync;
 		if (option == &Option::AUTO_JUMP) autoJump = !autoJump;
+		if (option == &Option::PANORAMA) panorama = !panorama;
+		if (option == &Option::FANCY_GRAPHICS) fancyGraphics = !fancyGraphics;
+		if (option == &Option::BEAUTIFUL_SKIES) beautifulSkies = !beautifulSkies;
+		if (option == &Option::ANIMATED_WATER) animatedWater = !animatedWater;
 		if (option == &Option::WORLDEDIT) worldEditEnabled = !worldEditEnabled;
 		if (option == &Option::CROSSHAIR_MODE) useTouchScreen = !useTouchScreen;
 		if (option == &Option::ANAGLYPH) {
@@ -317,6 +328,10 @@ public:
 		if (item == &Option::HIDE_JOYSTICK)
 			return hideJoystick;
 		if (item == &Option::AUTO_JUMP) return autoJump;
+		if (item == &Option::PANORAMA) return panorama;
+		if (item == &Option::FANCY_GRAPHICS) return fancyGraphics;
+		if (item == &Option::BEAUTIFUL_SKIES) return beautifulSkies;
+		if (item == &Option::ANIMATED_WATER) return animatedWater;
 		if (item == &Option::VSYNC)
 			return vsync;
 		if (item == &Option::WORLDEDIT)

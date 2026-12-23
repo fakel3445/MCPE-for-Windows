@@ -33,6 +33,7 @@ public:
     void prepare(Level* level, Font* font, Mob* player, Options* options, float a);
 
     void render(Entity* entity, float a);
+	void renderFlame(Entity* entity, float x, float y, float z, float a);
     void render(Entity* entity, float x, float y, float z, float rot, float a);
 	EntityRenderer* getRenderer( Entity* entity );
 	EntityRenderer* getRenderer( EntityRendererId rendererId );

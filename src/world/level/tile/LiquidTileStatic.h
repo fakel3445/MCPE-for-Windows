@@ -26,8 +26,8 @@ public:
     }
 
     void tick(Level* level, int x, int y, int z, Random* random) {
-		//@fire
-		return;
+		// lava sets fire to flammable things above and next to it
+		if (level->isClientSide) return;
 
 		if (material == Material::lava) {
             int h = random->nextInt(3);

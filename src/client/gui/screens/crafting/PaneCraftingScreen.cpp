@@ -327,13 +327,22 @@ void PaneCraftingScreen::recheckRecipes() {
 	Stopwatch w;
 	w.start();
 
+	// creative: the inventory is the endless palette, so everything can be crafted for free
+	const bool creative = (minecraft->player && minecraft->player->inventory && minecraft->player->inventory->isCreative());
+
 	for (unsigned int i = 0; i < _items.size(); ++i) {
 		CItem* item = _items[i];
 		item->neededItems.clear();
 		item->setCanCraft(true);
 
 		Recipe* recipe = item->recipe;
-		item->inventoryCount = ip.getCount(ItemPack::getIdForItemInstance(&item->item));
+		item->inventoryCount = creative? -1 : ip.getCount(ItemPack::getIdForItemInstance(&item->item));
+		if (creative) {
+			std::vector<ItemInstance> need = recipe->getItemPack().getItemInstances();
+			for (unsigned int j = 0; j < need.size(); ++j)
+				item->neededItems.push_back(CItem::ReqItem(need[j], need[j].count));
+			continue;
+		}
 		//item->maxBuildCount = recipe->getMaxCraftCount(ip);
 		// Override the canCraft thing, since I'm too lazy
 		// to fix the above (commented out) function
@@ -438,6 +447,14 @@ void PaneCraftingScreen::craftSelectedItem()
 
 	ItemInstance resultItem = currentItem->item;
 
+	if (minecraft->player && minecraft->player->inventory->isCreative()) {
+		// creative: nothing is used up (and no achievements), the result goes into the selected hotbar slot
+		if (minecraft->player->inventory->giveCreative(resultItem))
+			minecraft->gui.flashSlot(minecraft->player->inventory->selected);
+		minecraft->gui.inventoryUpdated();
+		return;
+	}
+
 	if (minecraft->player) {
 		// Remove all items required for the recipe and ...
 		for (unsigned int i = 0; i < currentItem->neededItems.size(); ++i) {
@@ -458,6 +475,14 @@ void PaneCraftingScreen::craftSelectedItem()
             if (toRemove.count > 0) {
                 minecraft->player->inventory->removeResource(toRemove);
             }
+
+			// containers come back (the bucket of the milk for a cake is handed back empty)
+			Item* reqItem = Item::items[req.item.id];
+			if (reqItem && reqItem->hasCraftingRemainingItem()) {
+				ItemInstance back(reqItem->getCraftingRemainingItem(), req.item.count, 0);
+				if (!minecraft->player->inventory->add(&back) || back.count > 0)
+					minecraft->player->drop(new ItemInstance(back), false);
+			}
 		}
 		// ... add the new one! (in this order, to fill empty slots better)
 		// if it doesn't fit, throw it on the ground!

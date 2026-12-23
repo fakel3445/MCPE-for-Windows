@@ -9,6 +9,7 @@
 #include "../../TweenData.h"
 #include "../../../player/input/touchscreen/TouchAreaModel.h"
 #include "../../../../AppPlatform.h"
+#include <vector>
 
 namespace Touch {
 
@@ -64,6 +65,17 @@ private:
 	int InventoryRows;
 	int InventorySize;
 	int InventoryColumns;
+
+	// Creative inventory tabs
+	void rebuildPane();
+	void selectTab(int tab);
+	void layoutTabs();
+	bool _useTabs;
+	int _tab;
+	std::vector<int> _tabSlots;			// inventory slots shown in the current tab
+	std::vector<Button*> _tabButtons;
+	IntRectangle _paneRect;
+	int _paneMarginX;
 };
 
 }

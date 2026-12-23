@@ -763,6 +763,9 @@ bool Entity::interact( Player* player )
 
 void Entity::lerpTo( float x, float y, float z, float yRot, float xRot, int steps )
 {
+	// (comes from the network) NaN or absurd positions would freeze the collision loops
+	if (!(x > -1.0e5f && x < 1.0e5f && y > -1.0e5f && y < 1.0e5f && z > -1.0e5f && z < 1.0e5f)) return;
+	if (!(yRot == yRot) || !(xRot == xRot)) return;
 	setPos(x, y, z);
 	setRot(yRot, xRot);
 }

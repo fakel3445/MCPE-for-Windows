@@ -2,6 +2,7 @@
 #define NET_MINECRAFT_WORLD_LEVEL_TILE_ENTITY__NetherReactorTileEntity_H__
 #include "../../../Pos.h"
 #include "TileEntity.h"
+#include "../../../../util/Random.h"
 class NetherReactorTileEntity : public  TileEntity {
 	typedef TileEntity super;
 	static const int NUM_PIG_ZOMBIE_SLOTS = 3;
@@ -28,6 +29,9 @@ public:
 	ItemInstance getSpawnItem();
 
 	ItemInstance GetLowOddsSpawnItem();
+	// the same loot tables without a reactor (used for the chests of the Nether rooms)
+	static ItemInstance rollSpawnItem(Random& random);
+	static ItemInstance rollLowOddsItem(Random& random);
 	bool checkLevelChange( int progress );
 	int numOfFreeEnemySlots();
 	void trySpawnPigZombies( int maxNumOfEnemies, int maxToSpawn );

@@ -12,7 +12,7 @@ public:
     ChestModel()
     :   lid(0, 0),
         lock(0, 0),
-        bottom(0, 0)
+        bottom(0, 19)
     {
         lid.setModel(this);
         lid.setTexSize(64, 64);

@@ -59,7 +59,7 @@ void OptionsGroup::createToggle( const Options::Option* option, Minecraft* minec
 	ImageDef def;
 	def.setSrc(IntRectangle(160, 206, 39, 20));
 	def.name = "gui/touchgui.png";
-	def.width = 36;
+	def.width = 32;
 	def.height = 16;
 	OptionButton* element = new OptionButton(option);
 	element->switchStyle = true;
@@ -98,7 +98,7 @@ void OptionsGroup::createStepSlider( const Options::Option* option, Minecraft* m
 	} else return;
 	Slider* element = new Slider(minecraft, option, steps);
 	element->setLabels(labels);
-	element->width = 90;
+	element->width = 70 + Slider::LABEL_ZONE;
 	element->height = 16;
 	OptionsItem* item = new OptionsItem(I18n::get(option->getCaptionId()), element);
 	addChild(item);

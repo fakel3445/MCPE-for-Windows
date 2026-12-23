@@ -35,6 +35,7 @@ T* upcast(V* x) { return x; }
 
 static int heldMs = -1;
 static int percent = -1;
+static bool paletteChargeDone = false; // creative: the full charge of this press was already handed over
 static const float MaxHoldMs = 500.0f;
 static const int MinChargeMs = 200;
 
@@ -88,7 +89,7 @@ const int rgbActive = 0xfff0f0f0;
 const int rgbInactive = 0xc0635558;
 const int rgbInactiveShadow = 0xc0aaaaaa;
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 	static const float BorderPixels = 3;
 	#ifdef DEMO_MODE
 		static const float BlockPixels = 22;
@@ -134,6 +135,7 @@ ChestScreen::ChestScreen(Player* player, ChestTileEntity* chest)
 {
 	chest2 = chest->clientSideOnly ? chest->clientPartner : ChestTile::findPartnerEntity(chest);
 	Achievements::unlock(chest2 ? "bigchest" : "chest");
+	if (!chest->clientSideOnly) ChestTile::acquireOpen(chest, openTicket); // the lid opens
 }
 
 // ---- the two halves of a large chest behave like one container of 54 slots ----
@@ -167,6 +169,11 @@ void ChestScreen::chestAddItem(ItemInstance* item) {
 }
 
 ChestScreen::~ChestScreen() {
+	// the lid closes (but only if the level of that chest is still the current one)
+	if (openTicket.level && minecraft && minecraft->level == openTicket.level)
+		ChestTile::releaseOpen(openTicket);
+	openTicket.level = NULL;
+
 	delete inventoryPane;
 	delete chestPane;
 
@@ -260,10 +267,14 @@ void ChestScreen::handleRenderPane(Touch::InventoryPane* pane, Tesselator& t, in
 
 			FillingContainer* c = upcast<FillingContainer>(minecraft->player->inventory);
 			ItemInstance* item = (pane == inventoryPane)? c->getItem(id + c->getNumLinkedSlots()) : chestGetItem(id);
-			int count = (item && !item->isNull())? item->count : 0;
-			float maxHoldMs = item? 700 + 10 * item->count: MaxHoldMs;
+			// creative: the items of the palette count as full stacks (and are never used up, so a full
+			// charge may only be handed over once per press)
+			const bool palette = (pane == inventoryPane) && minecraft->player->inventory->isCreative();
+			const int base = item? (palette? item->getMaxStackSize() : item->count) : 0;
+			int count = (item && !item->isNull())? base : 0;
+			float maxHoldMs = item? 700 + 10 * base: MaxHoldMs;
 
-			if (count > 1) {
+			if (count > 1 && !(palette && paletteChargeDone)) {
 				float share = (heldMs-MinChargeMs) / maxHoldMs;
 				pane->markerType = 1;//(heldMs >= MinChargeMs)? 1 : 0;
 				pane->markerIndex = id;
@@ -272,8 +283,11 @@ void ChestScreen::handleRenderPane(Touch::InventoryPane* pane, Tesselator& t, in
 				percent = (int)Mth::clamp(100.0f * share, 0.0f, 100.0f);
 				if (percent >= 100) {
 					addItem(pane, id);
+					if (palette) paletteChargeDone = true;
 				}
 			}
+		} else if (pane == inventoryPane) {
+			paletteChargeDone = false;
 		}
 
 		pane->render(xm, ym, a);
@@ -356,7 +370,19 @@ bool ChestScreen::handleAddItem(FillingContainer* from, FillingContainer* to, in
 	Touch::InventoryPane* pane = fromChest? chestPane : inventoryPane;
 	Touch::InventoryPane* toPane = fromChest? inventoryPane : chestPane;
 
-	int wantedCount = (item && !item->isNull())? item->count * percent / 100 : 0;
+	// creative: the player's side is the endless palette of all items. Putting an item from it into
+	// the chest copies it (the palette is never used up), taking something out of the chest hands it
+	// back to the palette, i.e. it just disappears from the chest. A held press takes a share of a full stack.
+	const bool creative = minecraft->player->inventory->isCreative();
+	const bool fromPalette = creative && !fromChest;
+	if (fromPalette && paletteChargeDone) {
+		// releasing a press whose full charge was already handed over: nothing more to give
+		paletteChargeDone = false;
+		pane->markerIndex = toPane->markerIndex = -1;
+		return false;
+	}
+
+	int wantedCount = (item && !item->isNull())? (fromPalette? item->getMaxStackSize() : item->count) * percent / 100 : 0;
 	if ((item && !item->isNull()) && (!wantedCount || heldMs < MinChargeMs)) {
 		wantedCount = 1;
 	}
@@ -366,13 +392,17 @@ bool ChestScreen::handleAddItem(FillingContainer* from, FillingContainer* to, in
 		takenItem.count = wantedCount;
 
 		ItemDiffer differ(getItems(toPane));
-		if (fromChest) to->add(&takenItem);
+		if (fromChest) {
+			if (creative) takenItem.count = 0;	// goes back into the palette
+			else          to->add(&takenItem);
+		}
 		else           chestAddItem(&takenItem);
 
 		added = (takenItem.count != wantedCount);
 
 		if (added) {
-			item->count -= (wantedCount - takenItem.count);
+			if (!fromPalette)
+				item->count -= (wantedCount - takenItem.count);
 			std::vector<int> changed;
 			std::vector<const ItemInstance*> items = getItems(toPane);
 			differ.getDiff(items, changed);
@@ -477,7 +507,7 @@ void ChestScreen::setupPane()
 	const int realBx = (width/2 - realWidth) / 2;
     
 	IntRectangle rect(realBx,
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 		24 + By - ((width==240)?1:0), realWidth, ((width==240)?1:0) + height-By-By-24);
 #else
 		24 + By, realWidth, height-By-By-24);

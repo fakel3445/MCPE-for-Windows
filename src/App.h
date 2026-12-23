@@ -1,7 +1,7 @@
 #ifndef APP_H__
 #define APP_H__
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 #define NO_EGL
 #endif
 #ifdef STANDALONE_SERVER
@@ -10,6 +10,13 @@
 #ifdef MCPE_DESKTOP_GL
 #define NO_EGL
 void mcpeSwapBuffers(); // defined in main_win32.h (WGL)
+#endif
+#ifdef MCPE_MAC
+#define NO_EGL
+void mcpeSwapBuffers(); // defined in main_mac.cpp
+#endif
+#ifdef MCPE_WEB
+#define NO_EGL  // the browser presents the canvas by itself when the frame callback returns
 #endif
 
 #include "AppPlatform.h"
@@ -66,7 +73,7 @@ public:
 #ifndef NO_EGL
 		if (_context.doRender)
 			eglSwapBuffers(_context.display, _context.surface);
-#elif defined(MCPE_DESKTOP_GL)
+#elif defined(MCPE_DESKTOP_GL) || defined(MCPE_MAC)
 		if (_context.doRender)
 			mcpeSwapBuffers();
 #endif

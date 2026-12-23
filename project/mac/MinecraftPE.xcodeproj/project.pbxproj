@@ -1,0 +1,103 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXFileReference section */
+		AA0000000000000000000011 /* build_mac.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = build_mac.sh; sourceTree = "<group>"; };
+		AA0000000000000000000012 /* sources.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = sources.txt; sourceTree = "<group>"; };
+		AA0000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000014 /* README_MAC.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = README_MAC.txt; sourceTree = "<group>"; };
+		AA0000000000000000000015 /* src */ = {isa = PBXFileReference; lastKnownFileType = folder; name = src; path = ../../src; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		AA0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000011 /* build_mac.sh */,
+				AA0000000000000000000012 /* sources.txt */,
+				AA0000000000000000000013 /* Info.plist */,
+				AA0000000000000000000014 /* README_MAC.txt */,
+				AA0000000000000000000015 /* src */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXLegacyTarget section */
+		AA0000000000000000000003 /* Minecraft */ = {
+			isa = PBXLegacyTarget;
+			buildArgumentsString = "project/mac/build_mac.sh $(ACTION)";
+			buildConfigurationList = AA0000000000000000000005 /* Build configuration list for PBXLegacyTarget "Minecraft" */;
+			buildPhases = (
+			);
+			buildToolPath = /bin/sh;
+			buildWorkingDirectory = "$(SRCROOT)/../..";
+			dependencies = (
+			);
+			name = Minecraft;
+			passBuildSettingsInEnvironment = 0;
+			productName = Minecraft;
+		};
+/* End PBXLegacyTarget section */
+
+/* Begin PBXProject section */
+		AA0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = AA0000000000000000000004 /* Build configuration list for PBXProject "MinecraftPE" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = English;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+			);
+			mainGroup = AA0000000000000000000002;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AA0000000000000000000003 /* Minecraft */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		AA0000000000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA0000000000000000000004 /* Build configuration list for PBXProject "MinecraftPE" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000005 /* Build configuration list for PBXLegacyTarget "Minecraft" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AA0000000000000000000001 /* Project object */;
+}

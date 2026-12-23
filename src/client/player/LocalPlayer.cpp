@@ -11,6 +11,7 @@
 #include "../../world/level/tile/Tile.h"
 #include "../../world/level/tile/entity/TileEntity.h"
 #include "../../world/level/material/Material.h"
+#include "../../world/level/dimension/Dimension.h"
 #include "../../network/packet/ContainerClosePacket.h"
 #include "../../network/packet/MovePlayerPacket.h"
 #include "../../network/packet/PlayerEquipmentPacket.h"
@@ -26,6 +27,7 @@
 #include "../gui/screens/ChestScreen.h"
 #include "../gui/screens/crafting/WorkbenchScreen.h"
 #include "../gui/screens/crafting/StonecutterScreen.h"
+#include "../../world/item/crafting/Recipe.h"
 #include "../gui/screens/InBedScreen.h"
 #include "../gui/screens/TextEditScreen.h"
 #include "../particle/TakeAnimationParticle.h"
@@ -54,7 +56,10 @@ LocalPlayer::LocalPlayer(Minecraft* minecraft, Level* level, User* user, int dim
 	autoJumpEnabled(true),
 	guestInvReady(false),
 	guestInvTicks(0),
-	armorTypeHash(0)
+	armorTypeHash(0),
+	rideLostTicks(0),
+	riderInputTimer(0),
+	sentRiderFwd(0), sentRiderStrafe(0), sentRiderFlags(0)
 {
 	this->dimension = dimension;
 	_init();
@@ -99,6 +104,23 @@ bool LocalPlayer::isSolidTile(int x, int y, int z) {
 void LocalPlayer::tick() {
 
 	super::tick();
+
+	// Standing in a Nether portal: when the swirl has filled the screen we go through
+	oPortalTime = portalTime;
+	if (inPortal) {
+		portalTime += minecraft->isCreativeMode() ? 1.0f : 0.0125f;	// survival: about 4 seconds, creative: at once
+		inPortal = false;
+		if (portalTime >= 1.0f) {
+			portalTime = 0;
+			portalCooldown = 10;
+			minecraft->requestDimensionChange(dimension == Dimension::NETHER ? 0 : Dimension::NETHER);
+		}
+	} else if (portalTime > 0) {
+		portalTime -= 0.05f;
+		if (portalTime < 0) portalTime = 0;
+	}
+	if (portalCooldown > 0) --portalCooldown;
+
 	if(!useItem.isNull()) {
 		ItemInstance* item = inventory->getSelected();
 		if(item != NULL && *item == useItem) {
@@ -118,6 +140,14 @@ void LocalPlayer::tick() {
 			stopUsingItem();
 		}
 	}
+	if (level->isClientSide && ridingCart) {
+		followMount();
+		if (minecraft->isOnline()) sendRiderInput();
+	} else {
+		rideLostTicks = 0;
+		riderInputTimer = 0;
+	}
+
 	if (minecraft->isOnline())
 	{
 		if (std::abs(x - sentX) > .1f || std::abs(y - sentY) > .01f || std::abs(z - sentZ) > .1f || std::abs(sentRotX - xRot) > 1 || std::abs(sentRotY - yRot) > 1)
@@ -309,7 +339,16 @@ void LocalPlayer::setKey( int eventKey, bool eventKeyState )
 
 void LocalPlayer::releaseAllKeys()
 {
-	if (input) input->releaseAllKeys();
+	if (input) {
+		input->releaseAllKeys();
+		// input->tick() is not called while a screen covers the game, so what it computed last would stay
+		// (a jump that is still "held" keeps the player jumping after a loading screen)
+		input->xa = input->ya = 0;
+		input->jumping = input->wasJumping = false;
+		input->sneaking = false;
+		input->wantUp = input->wantDown = false;
+		input->isChangingFlightHeight = false;
+	}
 }
 
 float LocalPlayer::getFieldOfViewModifier() {
@@ -340,6 +379,47 @@ void LocalPlayer::readAdditionalSaveData( CompoundTag* entityTag )
 {
 	super::readAdditionalSaveData(entityTag);
 	score = entityTag->getInt("Score");
+}
+
+// The host told us that we sit in something (EntityEvent::RIDE_START). The vehicle
+// is moved by the host, we sit wherever it says.
+void LocalPlayer::followMount()
+{
+	Entity* mount = NULL;
+	if (entityId != 0) {
+		EntityList& around = level->getEntities(this, bb.grow(8, 8, 8));
+		for (unsigned int i = 0; i < around.size(); ++i) {
+			Entity* e = around[i];
+			if (!e->removed && e->getRiderId() == entityId) { mount = e; break; }
+		}
+	}
+
+	if (mount != NULL) {
+		rideLostTicks = 0;
+		mount->positionRider(this);
+		xd = yd = zd = 0;
+		fallDistance = 0;
+	} else if (++rideLostTicks > 40) {
+		// the vehicle never showed up (or is out of reach): do not stay frozen
+		rideLostTicks = 0;
+		ridingCart = false;
+	}
+}
+
+// Our keys go to the host, which steers the boat / pig for us.
+void LocalPlayer::sendRiderInput()
+{
+	if (input == NULL) return;
+	int fwd = (int) (yya * 100), strafe = (int) (xxa * 100);
+	int flags = (isSneaking() ? PlayerActionPacket::RIDER_SNEAK : 0) | (jumping ? PlayerActionPacket::RIDER_JUMP : 0);
+	if (fwd != sentRiderFwd || strafe != sentRiderStrafe || flags != sentRiderFlags || ++riderInputTimer >= 5) {
+		riderInputTimer = 0;
+		sentRiderFwd = fwd;
+		sentRiderStrafe = strafe;
+		sentRiderFlags = flags;
+		PlayerActionPacket packet(PlayerActionPacket::RIDER_INPUT, fwd, strafe, flags, 0, entityId);
+		minecraft->raknetInstance->send(packet);
+	}
 }
 
 bool LocalPlayer::isSneaking()
@@ -433,29 +513,28 @@ void LocalPlayer::_init() {
 
 void LocalPlayer::startCrafting(int x, int y, int z, int tableSize) {
 #ifndef STANDALONE_SERVER
-	if (!minecraft->isCreativeMode())
+	// creative: a crafting table block opens as usual (everything can be crafted there for free);
+	// only the pocket 2x2 grid of the craft key stays closed, the creative inventory is used there
+	if (!minecraft->isCreativeMode() || tableSize == Recipe::SIZE_3X3)
 		minecraft->setScreen( new WorkbenchScreen(tableSize) );
 #endif
 }
 
 void LocalPlayer::startStonecutting(int x, int y, int z) {
 #ifndef STANDALONE_SERVER
-	if (!minecraft->isCreativeMode())
-		minecraft->setScreen( new StonecutterScreen() );
+	minecraft->setScreen( new StonecutterScreen() );
 #endif
 }
 
 void LocalPlayer::openFurnace( FurnaceTileEntity* e ) {
 #ifndef STANDALONE_SERVER
-	if (!minecraft->isCreativeMode())
-		minecraft->setScreen( new FurnaceScreen(this, e) );
+	minecraft->setScreen( new FurnaceScreen(this, e) );
 #endif
 }
 
 void LocalPlayer::openContainer( ChestTileEntity* container ) {
 #ifndef STANDALONE_SERVER
-	if (!minecraft->isCreativeMode())
-		minecraft->setScreen( new ChestScreen(this, container) );
+	minecraft->setScreen( new ChestScreen(this, container) );
 #endif
 }
 

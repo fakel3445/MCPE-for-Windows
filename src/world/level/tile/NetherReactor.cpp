@@ -4,10 +4,19 @@
 #include "../Level.h"
 #include "entity/NetherReactorTileEntity.h"
 #include "NetherReactorPattern.h"
+bool NetherReactor::_enabled = false;
+
 NetherReactor::NetherReactor( int id, int tex, const Material* material ) : super(id, tex, material) { }
 
 bool NetherReactor::use( Level* level, int x, int y, int z, Player* player ) {
-	if(level->getLevelData()->getGameType() != GameType::Survival)
+	if(!_enabled) {
+		if(!level->isClientSide)
+			player->displayClientMessage("Type /old_nether to enable the Nether Reactor.");
+		return false;
+	}
+
+	// a reactor that is already running (or burnt out) cannot be lit again
+	if(level->getData(x, y, z) != 0)
 		return false;
 
 	// Level, X, Z
@@ -23,6 +32,8 @@ bool NetherReactor::use( Level* level, int x, int y, int z, Player* player ) {
 		}
 	}
 	if(!canSpawnStartNetherReactor(level, x, y, z, player)) return false;
+	// the host runs the reactor, a guest only sees the result (the tiles come over the network)
+	if(level->isClientSide) return true;
 	player->displayClientMessage("Active!");
 	Achievements::onReactor(true, player);
 	NetherReactorTileEntity* reactor = static_cast<NetherReactorTileEntity*>(level->getTileEntity(x, y, z));

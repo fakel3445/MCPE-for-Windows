@@ -39,6 +39,8 @@ public:
     ItemInstance remove(int count);
 
     Item* getItem() const;
+	// false for an id that is no registered item (damaged save / hostile packet); id 0 (empty) is valid
+	bool isValid() const;
     int getIcon() const;
 
     float getDestroySpeed(Tile* tile);

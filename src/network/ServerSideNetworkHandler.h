@@ -70,6 +70,9 @@ private:
 	void displayGameMessage(const std::string& message);
 
 	Player* getPlayer(const RakNet::RakNetGUID& source);
+
+	void takeGuestsOut();		// the host leaves this level: the guests' players leave it too (see levelGenerated)
+	void sendGuestsAlong();		// ... and are sent into the new one
 private:
 
 	Minecraft*					minecraft;
@@ -78,6 +81,7 @@ private:
 	RakNet::RakPeerInterface*	rakPeer;
 
 	std::vector<Player*> _pendingPlayers;
+	std::vector<Player*> _travellers;	// guests who are in no level: the host is changing dimension
 	bool _allowIncoming;
 };
 

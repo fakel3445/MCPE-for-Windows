@@ -37,8 +37,9 @@ class MultiPlayerLevel: public Level
 	typedef std::list<ResetInfo> ResetInfoList;
 
 public:
-	MultiPlayerLevel(LevelStorage* levelStorage, const std::string& levelName, const LevelSettings& settings, int levelVersion)
-	:	super(levelStorage, levelName, settings, levelVersion)
+	// dimension: NULL = the one the level data says (the overworld); otherwise the level takes it over (the Nether)
+	MultiPlayerLevel(LevelStorage* levelStorage, const std::string& levelName, const LevelSettings& settings, int levelVersion, Dimension* dimension = NULL)
+	:	super(levelStorage, levelName, settings, levelVersion, dimension)
 	{
 		//super(new MockedLevelStorage(), "MpServer", Dimension.getNew(dimension), levelSettings);
 		//this->difficulty = difficulty;

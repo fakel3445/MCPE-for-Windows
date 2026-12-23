@@ -147,7 +147,7 @@ void StartMenuScreen::init()
 	#endif
 
 	#ifdef DEMO_MODE
-        #ifdef __APPLE__
+        #if defined(__APPLE__) && !defined(MCPE_MAC)
             version = versionString + " (Lite)";
         #else
             version = versionString + " (Demo)";

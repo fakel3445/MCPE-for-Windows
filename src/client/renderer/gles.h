@@ -5,12 +5,83 @@
 #include "../Options.h"
 
 // Android should always run OPENGL_ES
-#if defined(ANDROID) || defined(__APPLE__) || defined(RPI)
+#if defined(ANDROID) || (defined(__APPLE__) && !defined(MCPE_MAC)) || defined(RPI)
     #define OPENGL_ES
 #endif
 
 // Other systems might run it, if they #define OPENGL_ES
-#if defined(MCPE_DESKTOP_GL)
+#if defined(MCPE_MAC)
+	// Mac OS X: the system OpenGL (1.5+, vertex buffers are exported directly by the framework)
+	#define USE_VBO
+	#ifndef OPENGL_ES
+		#define OPENGL_ES // select the VBO code paths shared with the mobile version
+	#endif
+	#include <stddef.h>
+	#include <OpenGL/gl.h>
+	#include <OpenGL/glext.h>
+	#include "../../platform/mac/maccompat.h" // GetAsyncKeyState / GetActiveWindow replacements
+
+	#define GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG  0
+	#define GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG 0
+	#define glFogx(a,b)           glFogi(a,b)
+	#define glOrthof(a,b,c,d,e,f) glOrtho(a,b,c,d,e,f)
+	#define glClearDepthf(d)      glClearDepth(d)
+	#define glDepthRangef(a,b)    glDepthRange(a,b)
+	#define glCompressedTexImage2D(a,b,c,d,e,f,g,h) ((void)0)
+#elif defined(MCPE_WEB)
+	// Browser build (Emscripten with -sLEGACY_GL_EMULATION): the fixed function API runs on top of WebGL.
+	// Buffers are real GL buffers, same code paths as the desktop build.
+	#define USE_VBO
+	#ifndef OPENGL_ES
+		#define OPENGL_ES // select the VBO code paths shared with the mobile version
+	#endif
+	#ifndef GL_GLEXT_PROTOTYPES
+		#define GL_GLEXT_PROTOTYPES 1
+	#endif
+	#include <stddef.h>
+	#include <GL/gl.h>
+	#include <GL/glext.h>
+	#include "../../platform/web/webcompat.h" // GetAsyncKeyState / GetActiveWindow replacements
+
+	#ifndef GL_CLAMP_TO_EDGE
+		#define GL_CLAMP_TO_EDGE 0x812F
+	#endif
+	#ifndef GL_RESCALE_NORMAL
+		#define GL_RESCALE_NORMAL 0x803A
+	#endif
+	#ifndef GL_UNSIGNED_SHORT_5_6_5
+		#define GL_UNSIGNED_SHORT_5_6_5 0x8363
+	#endif
+	#ifndef GL_UNSIGNED_SHORT_5_5_5_1
+		#define GL_UNSIGNED_SHORT_5_5_5_1 0x8034
+	#endif
+	#ifndef GL_UNSIGNED_SHORT_4_4_4_4
+		#define GL_UNSIGNED_SHORT_4_4_4_4 0x8033
+	#endif
+	#ifndef GL_ARRAY_BUFFER
+		#define GL_ARRAY_BUFFER   0x8892
+	#endif
+	#ifndef GL_STREAM_DRAW
+		#define GL_STREAM_DRAW    0x88E0
+	#endif
+	#ifndef GL_STATIC_DRAW
+		#define GL_STATIC_DRAW    0x88E4
+	#endif
+	#ifndef GL_DYNAMIC_DRAW
+		#define GL_DYNAMIC_DRAW   0x88E8
+	#endif
+	#ifndef GL_QUADS
+		#define GL_QUADS 0x0007
+	#endif
+	#define GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG  0
+	#define GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG 0
+
+	#define glFogx(a,b)           glFogi(a,b)
+	#define glOrthof(a,b,c,d,e,f) glOrtho(a,b,c,d,e,f)
+	#define glClearDepthf(d)      glClearDepth(d)
+	#define glDepthRangef(a,b)    glDepthRange(a,b)
+	#define glCompressedTexImage2D(a,b,c,d,e,f,g,h) ((void)0)
+#elif defined(MCPE_DESKTOP_GL)
 	// Desktop OpenGL (fixed function pipeline + VBOs), no GLES emulator needed
 	#define USE_VBO
 	#ifndef OPENGL_ES
@@ -86,7 +157,7 @@
 #elif defined(OPENGL_ES) // || defined(ANDROID)
 	#define USE_VBO
 	#define GL_QUADS 0x0007
-    #if defined(__APPLE__)
+    #if (defined(__APPLE__) && !defined(MCPE_MAC))
         #import <OpenGLES/ES1/gl.h>
         #import <OpenGLES/ES1/glext.h>
     #else
@@ -204,7 +275,7 @@ int glhUnProjectf(	float winx, float winy, float winz,
 //
 // Extensions
 //
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	#define glGetProcAddress(a) wglGetProcAddress(a)
 #else
 	#define glGetProcAddress(a) (void*(0))

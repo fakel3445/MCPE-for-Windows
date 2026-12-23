@@ -5,6 +5,7 @@
 #include "../locale/I18n.h"
 #include "player/LocalPlayer.h"
 #include "../world/level/Level.h"
+#include "../util/Crumb.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -25,6 +26,7 @@ namespace {
 	bool g_hasLast = false;
 	float g_distAcc = 0;
 	void* g_lastLevel = NULL;
+	int g_crumbTicks = 0;
 }
 
 void Stats::init(Minecraft* mc) {
@@ -57,10 +59,10 @@ void Stats::save() {
 
 void Stats::tick(Minecraft* mc) {
 	if (!mc->level || !mc->player) { g_hasLast = false; return; }
-	if (g_lastLevel != (void*)mc->level) { g_lastLevel = (void*)mc->level; g_hasLast = false; }
+	if (g_lastLevel != (void*)mc->level) { g_lastLevel = (void*)mc->level; g_hasLast = false; g_crumbTicks = 0; MC_CRUMB("M Stats: new level seen by tick"); }
 	if (mc->pause) return;
 	++playTicks;
-	if (playTicks % 20 == 0) Achievements::check();
+	if (playTicks % 20 == 0) { if (g_crumbTicks >= 0 && ++g_crumbTicks <= 2) MC_CRUMB("M Stats: achievements check"); Achievements::check(); }
 	g_dirty = true;
 	float x = mc->player->x, z = mc->player->z;
 	if (g_hasLast) {
@@ -73,7 +75,7 @@ void Stats::tick(Minecraft* mc) {
 	}
 	g_lastX = x; g_lastZ = z; g_hasLast = true;
 	if (++g_saveCounter >= 20 * 30) { g_saveCounter = 0; save(); }
-	if (++g_pingCounter >= 20 * 60) { g_pingCounter = 0; Gamespace::get().heartbeat(mc); }
+	if (++g_pingCounter >= 20 * 60) { g_pingCounter = 0; MC_CRUMB("M Stats: heartbeat"); Gamespace::get().heartbeat(mc); }
 }
 
 void Stats::onLeaveGame() {

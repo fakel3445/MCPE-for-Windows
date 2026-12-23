@@ -36,9 +36,10 @@ AboutPane::AboutPane(Minecraft* minecraft)
 	build = "Release";
 #endif
 	group.addChild(new AboutLine(I18n::get("about.name"), 0xffffffff));
-	group.addChild(new AboutLine(I18n::get("about.version") + " 0.6.2", 0xffcccccc));
+	group.addChild(new AboutLine(I18n::get("about.version") + " 0.7.0", 0xffcccccc));
 	group.addChild(new AboutLine("", 0));
 	group.addChild(new AboutLine(I18n::get("about.original"), 0xffcccccc));
+	group.addChild(new AboutLine(I18n::get("about.developers"), 0xffcccccc));
 	group.addChild(new AboutLine(I18n::get("about.port"), 0xffcccccc));
 	group.addChild(new AboutLine(I18n::get("about.features"), 0xffcccccc));
 	group.addChild(new AboutLine("", 0));

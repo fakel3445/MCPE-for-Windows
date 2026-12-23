@@ -50,6 +50,11 @@
     <ClCompile Include="..\..\src\client\gui\components\KeysPane.cpp" />
     <ClCompile Include="..\..\src\client\gui\components\AboutPane.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\GamespaceSelectScreen.cpp" />
+    <ClCompile Include="..\..\src\client\gui\screens\GamespaceScreen.cpp" />
+    <ClCompile Include="..\..\src\client\gui\screens\AddServerScreen.cpp" />
+    <ClCompile Include="..\..\src\client\gui\screens\PlayScreen.cpp" />
+    <ClCompile Include="..\..\src\client\ExternalServers.cpp" />
+    <ClCompile Include="..\..\src\client\gui\Ui072.cpp" />
     <ClCompile Include="..\..\src\client\gamespace\GamespaceWinHttp.cpp" />
     <ClCompile Include="..\..\src\client\gui\components\GamespacePane.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\ChestScreen.cpp" />
@@ -69,6 +74,7 @@
     <ClCompile Include="..\..\src\client\gui\screens\PauseScreen.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\StatsScreen.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\AchievementsScreen.cpp" />
+    <ClCompile Include="..\..\src\client\gui\screens\PhotoAlbumScreen.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\ProgressScreen.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\RenameMPLevelScreen.cpp" />
     <ClCompile Include="..\..\src\client\gui\screens\ScreenChooser.cpp" />
@@ -132,6 +138,7 @@
     <ClCompile Include="..\..\src\client\renderer\Textures.cpp" />
     <ClCompile Include="..\..\src\client\renderer\tileentity\ChestRenderer.cpp" />
     <ClCompile Include="..\..\src\client\renderer\tileentity\SignRenderer.cpp" />
+    <ClCompile Include="..\..\src\client\renderer\tileentity\MobSpawnerRenderer.cpp" />
     <ClCompile Include="..\..\src\client\renderer\tileentity\TileEntityRenderDispatcher.cpp" />
     <ClCompile Include="..\..\src\client\renderer\tileentity\TileEntityRenderer.cpp" />
     <ClCompile Include="..\..\src\client\renderer\TileRenderer.cpp" />
@@ -274,6 +281,12 @@
     <ClCompile Include="..\..\src\world\entity\item\ItemEntity.cpp" />
     <ClCompile Include="..\..\src\world\entity\item\PrimedTnt.cpp" />
     <ClCompile Include="..\..\src\world\entity\item\TripodCamera.cpp" />
+    <ClCompile Include="..\..\src\world\entity\item\Minecart.cpp" />
+    <ClCompile Include="..\..\src\client\renderer\entity\MinecartRenderer.cpp" />
+    <ClCompile Include="..\..\src\client\renderer\entity\FishingHookRenderer.cpp" />
+    <ClCompile Include="..\..\src\world\entity\projectile\FishingHook.cpp" />
+    <ClCompile Include="..\..\src\world\entity\item\Boat.cpp" />
+    <ClCompile Include="..\..\src\client\renderer\entity\BoatRenderer.cpp" />
     <ClCompile Include="..\..\src\world\entity\Mob.cpp" />
     <ClCompile Include="..\..\src\world\entity\MobCategory.cpp" />
     <ClCompile Include="..\..\src\world\entity\monster\Creeper.cpp" />
@@ -366,6 +379,9 @@
     <ClCompile Include="..\..\src\world\level\tile\StoneSlabTile.cpp" />
     <ClCompile Include="..\..\src\world\level\tile\TallGrass.cpp" />
     <ClCompile Include="..\..\src\world\level\tile\Tile.cpp" />
+    <ClCompile Include="..\..\src\world\level\levelgen\NetherLevelSource.cpp" />
+    <ClCompile Include="..\..\src\world\level\tile\PortalTile.cpp" />
+    <ClCompile Include="..\..\src\world\level\PortalForcer.cpp" />
     <ClCompile Include="..\..\src\world\level\tile\TrapDoorTile.cpp" />
     <ClCompile Include="..\..\src\world\phys\HitResult.cpp" />
   </ItemGroup>
@@ -415,6 +431,11 @@
     <ClInclude Include="..\..\src\client\gui\components\AboutPane.h" />
     <ClInclude Include="..\..\src\client\gui\components\KeyNames.h" />
     <ClInclude Include="..\..\src\client\gui\screens\GamespaceSelectScreen.h" />
+    <ClInclude Include="..\..\src\client\gui\screens\GamespaceScreen.h" />
+    <ClInclude Include="..\..\src\client\gui\screens\AddServerScreen.h" />
+    <ClInclude Include="..\..\src\client\gui\screens\PlayScreen.h" />
+    <ClInclude Include="..\..\src\client\ExternalServers.h" />
+    <ClInclude Include="..\..\src\client\gui\Ui072.h" />
     <ClInclude Include="..\..\src\client\gui\components\GamespacePane.h" />
     <ClInclude Include="..\..\src\client\gui\screens\ChestScreen.h" />
     <ClInclude Include="..\..\src\client\gui\screens\ChooseLevelScreen.h" />
@@ -438,6 +459,8 @@
     <ClInclude Include="..\..\src\client\Stats.h" />
     <ClInclude Include="..\..\src\client\Achievements.h" />
     <ClInclude Include="..\..\src\client\gui\screens\AchievementsScreen.h" />
+    <ClInclude Include="..\..\src\client\gui\screens\PhotoAlbumScreen.h" />
+    <ClInclude Include="..\..\src\world\item\PortfolioItem.h" />
     <ClInclude Include="..\..\src\client\gui\screens\PrerenderTilesScreen.h" />
     <ClInclude Include="..\..\src\client\gui\screens\ProgressScreen.h" />
     <ClInclude Include="..\..\src\client\gui\screens\RenameMPLevelScreen.h" />
@@ -454,6 +477,9 @@
     <ClInclude Include="..\..\src\client\KeyMapping.h" />
     <ClInclude Include="..\..\src\client\Minecraft.h" />
     <ClInclude Include="..\..\src\client\model\ChestModel.h" />
+    <ClInclude Include="..\..\src\client\model\LargeChestModel.h" />
+    <ClInclude Include="..\..\src\client\model\MinecartModel.h" />
+    <ClInclude Include="..\..\src\world\item\GoldenAppleItem.h" />
     <ClInclude Include="..\..\src\client\model\ChickenModel.h" />
     <ClInclude Include="..\..\src\client\model\CowModel.h" />
     <ClInclude Include="..\..\src\client\model\CreeperModel.h" />
@@ -545,6 +571,7 @@
     <ClInclude Include="..\..\src\client\renderer\Textures.h" />
     <ClInclude Include="..\..\src\client\renderer\tileentity\ChestRenderer.h" />
     <ClInclude Include="..\..\src\client\renderer\tileentity\SignRenderer.h" />
+    <ClInclude Include="..\..\src\client\renderer\tileentity\MobSpawnerRenderer.h" />
     <ClInclude Include="..\..\src\client\renderer\tileentity\TileEntityRenderDispatcher.h" />
     <ClInclude Include="..\..\src\client\renderer\tileentity\TileEntityRenderer.h" />
     <ClInclude Include="..\..\src\client\renderer\TileRenderer.h" />
@@ -835,6 +862,28 @@
     <ClInclude Include="..\..\src\world\entity\item\ItemEntity.h" />
     <ClInclude Include="..\..\src\world\entity\item\PrimedTnt.h" />
     <ClInclude Include="..\..\src\world\entity\item\TripodCamera.h" />
+    <ClInclude Include="..\..\src\world\entity\item\Minecart.h" />
+    <ClInclude Include="..\..\src\client\renderer\entity\MinecartRenderer.h" />
+    <ClInclude Include="..\..\src\client\renderer\entity\FishingHookRenderer.h" />
+    <ClInclude Include="..\..\src\world\entity\projectile\FishingHook.h" />
+    <ClInclude Include="..\..\src\world\entity\item\Boat.h" />
+    <ClInclude Include="..\..\src\client\renderer\entity\BoatRenderer.h" />
+    <ClInclude Include="..\..\src\world\item\BoatItem.h" />
+    <ClInclude Include="..\..\src\world\item\SaddleItem.h" />
+    <ClInclude Include="..\..\src\world\level\tile\HellSandTile.h" />
+    <ClInclude Include="..\..\src\world\level\levelgen\NetherLevelSource.h" />
+    <ClInclude Include="..\..\src\world\level\tile\PortalTile.h" />
+    <ClInclude Include="..\..\src\world\level\PortalForcer.h" />
+    <ClInclude Include="..\..\src\world\level\dimension\NetherDimension.h" />
+    <ClInclude Include="..\..\src\world\level\material\PortalMaterial.h" />
+    <ClInclude Include="..\..\src\world\level\tile\SpongeTile.h" />
+    <ClInclude Include="..\..\src\world\level\tile\PumpkinTile.h" />
+    <ClInclude Include="..\..\src\world\level\tile\CakeTile.h" />
+    <ClInclude Include="..\..\src\world\item\FishingRodItem.h" />
+    <ClInclude Include="..\..\src\world\item\MinecartItem.h" />
+    <ClInclude Include="..\..\src\world\level\tile\RailTile.h" />
+    <ClInclude Include="..\..\src\world\level\tile\RedstoneTiles.h" />
+    <ClInclude Include="..\..\src\world\item\RepeaterItem.h" />
     <ClInclude Include="..\..\src\world\entity\Mob.h" />
     <ClInclude Include="..\..\src\world\entity\MobCategory.h" />
     <ClInclude Include="..\..\src\world\entity\MobFactory.h" />
@@ -1104,14 +1153,14 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
-      <PreprocessorDefinitions>GLDEBUG;OPENGL_ES;WIN32;_DEBUG;_CRT_SECURE_NO_WARNINGS;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>GLDEBUG;MCPE_DESKTOP_GL;WIN32;_DEBUG;_CRT_SECURE_NO_WARNINGS;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <MinimalRebuild>false</MinimalRebuild>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>libEGL.lib;libGLES_CM.lib;ws2_32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;libpng.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;ws2_32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;libpng.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreSpecificDefaultLibraries>
       </IgnoreSpecificDefaultLibraries>
     </Link>
@@ -1122,13 +1171,13 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
-      <PreprocessorDefinitions>DEMO_MODE;OPENGL_ES;WIN32;_DEBUG;_CRT_SECURE_NO_WARNINGS;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>DEMO_MODE;MCPE_DESKTOP_GL;WIN32;_DEBUG;_CRT_SECURE_NO_WARNINGS;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>libEGL.lib;libGLES_CM.lib;ws2_32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;libpng.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;ws2_32.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;libpng.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">

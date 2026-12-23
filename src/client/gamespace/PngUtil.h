@@ -2,6 +2,24 @@
 #define NET_MINECRAFT_CLIENT_GAMESPACE__PngUtil_H__
 // PNG encode / re-compress through the same libpng that already loads the textures.
 // Everything goes through memory callbacks (no FILE* crosses the libpng DLL boundary).
+#ifdef MCPE_MAC
+// Mac OS X has no system libpng: the same two functions on top of zlib
+#include "../../platform/mac/MiniPng.h"
+#include <string>
+namespace pngutil {
+inline bool encodeRgb(const unsigned char* rgb, int w, int h, std::string& out) { return minipng::encode(rgb, w, h, 3, out); }
+// Decodes a PNG and writes it again with real compression (old screenshots were stored uncompressed)
+inline bool recompress(const std::string& in, std::string& out) {
+	if (in.size() < 33) return false;
+	int w = 0, h = 0;
+	std::vector<unsigned char> rgba;
+	if (!minipng::decode((const unsigned char*)in.data(), in.size(), w, h, rgba)) return false;
+	std::vector<unsigned char> rgb((size_t)w * h * 3);
+	for (size_t i = 0; i < (size_t)w * h; ++i) memcpy(&rgb[i * 3], &rgba[i * 4], 3);
+	return minipng::encode(&rgb[0], w, h, 3, out);
+}
+}
+#else
 #include <png.h>
 #include <string>
 #include <vector>
@@ -70,4 +88,5 @@ inline bool recompress(const std::string& in, std::string& out) {
 }
 
 } // namespace pngutil
+#endif /*MCPE_MAC*/
 #endif

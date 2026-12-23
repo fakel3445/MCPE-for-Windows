@@ -24,6 +24,11 @@ class Mob: public Entity
 {
 	typedef Entity super;
 public:
+	bool ridingCart; // sitting in a minecart / boat / on a pig: the vehicle moves us
+	int remoteInputTicks;
+	float remoteForward, remoteStrafe;
+	bool remoteSneak, remoteJump;
+
     static const int ATTACK_DURATION = 5;
 	static const int SWING_DURATION = 8;
 
@@ -69,12 +74,29 @@ public:
     virtual void lerpTo(float x, float y, float z, float yRot, float xRot, int steps);
 
 	void	setYya( float yya );
+	// Sit down / get off a vehicle. On the host the guests are told about it.
+	void	setRiding(bool riding);
+
+	// Steering input of whoever rides a vehicle. For a guest the host gets the input
+	// over the network (PlayerActionPacket::RIDER_INPUT, see setRemoteRiderInput);
+	// for everybody else it is the input of the creature itself.
+	void	setRemoteRiderInput(float forward, float strafe, bool sneak, bool jump);
+	float	getRiderForward() const { return remoteInputTicks > 0 ? remoteForward : yya; }
+	float	getRiderStrafe() const { return remoteInputTicks > 0 ? remoteStrafe : xxa; }
+	bool	getRiderSneak() { return remoteInputTicks > 0 ? remoteSneak : isSneaking(); }
+	bool	getRiderJump() const { return remoteInputTicks > 0 ? remoteJump : jumping; }
+
+	float	getXxa() const { return xxa; }
+	float	getYya() const { return yya; }
+	bool	isJumping() const { return jumping; }
 	float	getSpeed();
 	void	setSpeed(float speed);
 	void	setJumping(bool jump);
 
 	virtual void tick();
 	virtual void baseTick();
+	/*@Override*/
+	bool isOnFire(); // also true for a mob that burns on the server (synched flag)
     virtual void superTick();
 
     virtual void heal(int heal);

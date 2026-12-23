@@ -56,7 +56,7 @@ NinecraftApp::NinecraftApp()
 	_lastTickMs(0),
 	_frames(0)
 {
-    #if defined(ANDROID) || defined(__APPLE__) || defined(RPI)
+    #if defined(ANDROID) || (defined(__APPLE__) && !defined(MCPE_MAC)) || defined(RPI)
         signal(SIGPIPE, SIG_IGN);
     #endif
 }
@@ -244,7 +244,7 @@ void NinecraftApp::initGLStates()
 
 	// Both updates isPowerVR flag in java and returns if the graphics chip is PowerVR SGX or not
 	_powerVr = platform()->isPowerVR();
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     _isSuperFast = platform()->isSuperFast();
 #endif
 	//glLineWidth(4);

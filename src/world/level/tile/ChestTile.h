@@ -9,6 +9,16 @@ class ChestTileEntity;
 
 #include "../../../util/Random.h"
 
+// Remembers which chest block(s) a player opened, so that the lid closes again whatever happened in between
+// (the chest was broken, the other half was removed...). Used by ChestScreen (host / single player) and
+// ServerPlayer (guests).
+struct ChestOpenTicket {
+	ChestOpenTicket(): n(0), level(0) {}
+	int x[2], y[2], z[2];
+	int n;
+	Level* level;
+};
+
 //package net.minecraft.world.level->tile;
 
 class ChestTile: public EntityTile
@@ -47,6 +57,8 @@ public:
 	// Returns true when the chest at x,y,z is half of a large chest; (dx,dz) points to the other half.
 	static bool getPartner(LevelSource* level, int x, int y, int z, int& dx, int& dz);
 	static ChestTileEntity* findPartnerEntity(ChestTileEntity* te); // NULL for a single chest
+	static void acquireOpen(ChestTileEntity* te, ChestOpenTicket& ticket); // lid opens (both halves of a large chest)
+	static void releaseOpen(ChestOpenTicket& ticket);                       // lid closes when nobody else has it open
 	void updateShape(LevelSource* level, int x, int y, int z);
 
 private:

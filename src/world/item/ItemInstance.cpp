@@ -66,7 +66,9 @@ ItemInstance ItemInstance::remove(int count) {
 }
 
 bool ItemInstance::useOn(Player* player, Level* level, int x, int y, int z, int face, float clickX, float clickY, float clickZ) {
-    if (getItem()->useOn(this, player, level, x, y, z, face, clickX, clickY, clickZ)) {
+    Item* item = getItem();
+    if (!item) return false;	// (an unknown id from a packet or a save)
+    if (item->useOn(this, player, level, x, y, z, face, clickX, clickY, clickZ)) {
 		//player.awardStat(Stats.itemUsed[id], 1);
 		return true;
 	}
@@ -74,11 +76,15 @@ bool ItemInstance::useOn(Player* player, Level* level, int x, int y, int z, int 
 }
 
 float ItemInstance::getDestroySpeed(Tile* tile) {
-    return getItem()->getDestroySpeed(this, tile);
+    Item* item = getItem();
+    if (!item) return 1.0f;
+    return item->getDestroySpeed(this, tile);
 }
 
 ItemInstance* ItemInstance::use(Level* level, Player* player) {
-    return getItem()->use(this, level, player);
+    Item* item = getItem();
+    if (!item) return this;
+    return item->use(this, level, player);
 }
 
 int ItemInstance::getMaxStackSize() const {
@@ -258,11 +264,17 @@ ItemInstance* ItemInstance::fromTag( CompoundTag* tag ) {
 }
 
 Item* ItemInstance::getItem() const {
+	if (id < 0 || id >= Item::MAX_ITEMS) return NULL;	// (ids come from saves and packets)
 	return Item::items[id];
 }
 
+bool ItemInstance::isValid() const {
+	return id == 0 || getItem() != NULL;
+}
+
 int ItemInstance::getIcon() const {
-	return Item::items[id]->getIcon(this->auxValue);
+	Item* item = getItem();
+	return item? item->getIcon(this->auxValue) : 0;
 }
 void ItemInstance::releaseUsing( Level* level, Player* player, int durationLeft ) {
 	getItem()->releaseUsing(this, level, player, durationLeft);

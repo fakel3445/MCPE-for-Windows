@@ -158,7 +158,7 @@ void TouchscreenInput_TestFps::onConfigChanged(const Config& c) {
 	xx = BaseX + 2 * Bw; yy = BaseY + Bh;
 	_model.addArea(AREA_DPAD_E, aRight = new RectangleArea(xx, yy, xx+Bw, yy+Bh));
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     float maxPixels = _minecraft->pixelCalc.millimetersToPixels(10);
     float btnSize = Mth::Min(18 * Gui::GuiScale, maxPixels);
 	_model.addArea(AREA_PAUSE, aPause = new RectangleArea(w - 4 - btnSize,
@@ -304,7 +304,7 @@ void TouchscreenInput_TestFps::tick( Player* player )
 			setButton = true;
 			xa -= 1;
 		}
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 		else if (areaId == AREA_PAUSE) {
 			if (Multitouch::isReleased(p)) {
                 _minecraft->soundEngine->playUI("random.click", 1, 1);
@@ -495,7 +495,7 @@ void TouchscreenInput_TestFps::rebuild() {
 	}
 	
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 	if (!_minecraft->screen) {
 		if (isButtonDown(AREA_PAUSE))  t.colorABGR(cPressedPause);
 		else						   t.colorABGR(cReleasedPause);

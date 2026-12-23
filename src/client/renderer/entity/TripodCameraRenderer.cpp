@@ -6,11 +6,11 @@
 #include "../../../world/level/material/Material.h"
 
 TripodCameraRenderer::TripodCameraRenderer()
-:	tripod(0, 15 * 16 + 3, Material::plant),
+:	tripod(0, 13 * 16 + 1, Material::plant),
 	cameraCube(0, 0)
 {
-	cameraCube.addBox(-4, -4, -6, 8, 8, 10);
-	cameraCube.y = 11;
+	cameraCube.addBox(-4, -4, -4, 8, 8, 8); // a cube, drawn 1.5x bigger (see render)
+	cameraCube.y = 2.67f;
 	this->shadowRadius = 0.5f;
 }
 
@@ -36,15 +36,9 @@ void TripodCameraRenderer::render(Entity* cam_, float x, float y, float z, float
 
 	//printf("xyz: %f, %f, %f\n", x, y, z);
 
-	// Render tripod legs
-	bindTexture("gui/items.png");
-	t.begin();
-	tileRenderer.tesselateCrossTexture(&tripod, 0, -0.5f, -0.5f, -0.5f);//, y, z);
-	t.draw();
-
-	// Render tripod
+	// the camera is a plain block now
 	bindTexture("item/camera.png");
-	cameraCube.render(1.0f / 16.0f);
+	cameraCube.render(1.5f / 16.0f);
 
 	bool isCurrentlyPicked = entityRenderDispatcher->minecraft->hitResult.entity == cam;
 
@@ -65,7 +59,7 @@ void TripodCameraRenderer::render(Entity* cam_, float x, float y, float z, float
 		glBlendFunc2(GL_SRC_ALPHA, GL_DST_ALPHA);
 		glColor4f2(0.5f,0.5f,0.5f,0.5f);
 
-		cameraCube.renderHorrible(1.0f / 16.0f);
+		cameraCube.renderHorrible(1.5f / 16.0f);
 
 		glColor4f2(1,1,1,1);
 		glDisable2(GL_BLEND);

@@ -24,6 +24,8 @@ void PigZombie::tick() {
 	//runSpeed = attackTargetId != 0 ? 0.95f : 0.5f;
 	if(stunedTime > 0)
 		stunedTime--;
+	if(angerTime > 0)
+		angerTime--;		// the anger wears off (it was never counted down before)
 	if(playAngrySoundIn > 0) {
 		if(--playAngrySoundIn == 0) {
 			level->playSound(x, y, z, "mob.zombiepig.zpigangry", getSoundVolume() * 2, ((random.nextFloat() - random.nextFloat()) * 0.2f + 1.0f) * 1.8f);
@@ -73,18 +75,20 @@ bool PigZombie::hurt( Entity* sourceEntity, int dmg ) {
 			Arrow* arrow = (Arrow*)sourceEntity;
 			if(arrow->ownerId != 0) {
 				attacker = level->getEntity(arrow->ownerId);
-				if(!attacker->isPlayer())
+				// the shooter may be gone by now
+				if(attacker != NULL && !attacker->isPlayer())
 					attacker = NULL;
 			}
 		}
 	}
 	
 	if(attacker != NULL) {
+		alert(attacker);
 		EntityList nearby =  level->getEntities(this, bb.grow(12, 12, 12));
 		for(EntityList::iterator it = nearby.begin(); it != nearby.end(); ++it) {
 			if((*it)->isEntityType(MobTypes::PigZombie)) {
 				PigZombie* pigZombie = (PigZombie*)(*it);
-				pigZombie->alert(sourceEntity);
+				pigZombie->alert(attacker);
 			}
 		}
 	}
@@ -93,7 +97,7 @@ bool PigZombie::hurt( Entity* sourceEntity, int dmg ) {
 
 void PigZombie::alert( Entity* target ) {
 	attackTargetId = target->entityId;
-	angerTime = 20 * 20 * random.nextInt(20 * 20);
+	angerTime = 20 * 20 + random.nextInt(20 * 20);		// 20 - 40 seconds
 	playAngrySoundIn = random.nextInt(20 * 2);
 }
 

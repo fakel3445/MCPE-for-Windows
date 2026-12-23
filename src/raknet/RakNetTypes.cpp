@@ -708,7 +708,7 @@ bool RakNetGUID::FromString(const char *source)
 
 
 
-#if   defined(WIN32)
+#if   defined(WIN32) && !defined(MCPE_WEB)
 	g=_strtoui64(source, NULL, 10);
 
 

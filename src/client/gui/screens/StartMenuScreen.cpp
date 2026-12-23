@@ -3,21 +3,16 @@
 #include "ProgressScreen.h"
 #include "JoinGameScreen.h"
 #include "OptionsScreen.h"
-#include "PauseScreen.h"
+#include "GamespaceScreen.h"
 #include "InvalidLicenseScreen.h"
-#include "PrerenderTilesScreen.h" // test button
-//#include "BuyGameScreen.h"
 
 #include "../../../util/Mth.h"
 
 #include "../Font.h"
-#include "../components/SmallButton.h"
-#include "../components/ScrolledSelectionList.h"
 
 #include "../../Minecraft.h"
 #include "../../../locale/I18n.h"
 #ifdef WIN32
-bool platformIsFullscreen();
 void platformRequestQuit();
 #endif
 #include "../../renderer/Tesselator.h"
@@ -27,15 +22,12 @@ void platformRequestQuit();
 #include "../../renderer/Textures.h"
 #include "../../../SharedConstants.h"
 
-// Some kind of default settings, might be overridden in ::init
 StartMenuScreen::StartMenuScreen()
-:	bHost(    2, 0, 0, 160, 24, I18n::get("menu.startGame")),
-	bJoin(    3, 0, 0, 160, 24, I18n::get("menu.joinGame")),
-	bOptions( 4, 0, 0,  78, 22, I18n::get("menu.options.short")),
-	bBuy(     5, 0, 0, 78, 22, "Buy"),
-	bTest(    999, 0, 0, 78, 22, "Create"),
-	bExit(    6, 0, 0, 100, 22, I18n::get("menu.exit"))
+:	bPlay(      2, 0, 0, 100, 29, I18n::get("menu.play")),
+	bGamespace( 3, 0, 0, 100, 29, "Gamespace"),
+	bOptions(   4, 0, 0,  29, 29, "")
 {
+	bOptions.icon = Ui072::ICON_WRENCH;
 }
 
 StartMenuScreen::~StartMenuScreen()
@@ -44,120 +36,67 @@ StartMenuScreen::~StartMenuScreen()
 
 void StartMenuScreen::init()
 {
-	buttons.push_back(&bHost);
-	buttons.push_back(&bJoin);
-	//buttons.push_back(&bTest);
-	buttons.push_back(&bExit);
-	bExit.visible = bExit.active = false;
+	buttons.push_back(&bPlay);
+	buttons.push_back(&bGamespace);
+	buttons.push_back(&bOptions);
 
-	tabButtons.push_back(&bHost);
-	tabButtons.push_back(&bJoin);
+	tabButtons.push_back(&bPlay);
+	tabButtons.push_back(&bGamespace);
+	tabButtons.push_back(&bOptions);
 
-	#ifndef RPI
-		buttons.push_back(&bOptions);
-		tabButtons.push_back(&bOptions);
-	#endif
+	std::string versionString = Common::getGameVersionString();
+	footer = versionString; // the copyright goes on the second line (see render)
 
-	#ifdef DEMO_MODE
-		buttons.push_back(&bBuy);
-		tabButtons.push_back(&bBuy);
-	#endif
-
-	copyright = "\xA9Mojang AB";//. Do not distribute!";
-
-	#ifdef PRE_ANDROID23
-		std::string versionString = Common::getGameVersionString("j");
-	#else
-		std::string versionString = Common::getGameVersionString();
-	#endif
-
-	#ifdef DEMO_MODE
-	#ifdef __APPLE__
-		version = versionString + " (Lite)";
-	#else
-		version = versionString + " (Demo)";
-	#endif
-	#else
-		#ifdef RPI
-			version = "v0.1.1 alpha";//(MCPE " + versionString + " compatible)";
-		#else
-			version = versionString;
-		#endif
-	#endif
-
-	bJoin.active = bHost.active = bOptions.active = false;
+	bPlay.active = bGamespace.active = bOptions.active = false;
 }
 
-void StartMenuScreen::setupPositions() {
-	int yBase = height / 2 + 25;
+void StartMenuScreen::setupPositions()
+{
+	const float k = Ui072::k(width);
+	const int bw = (int)(100 * k);
+	const int bh = (int)(29 * k);
+	const int gap = (int)(11 * k);
 
-	//#ifdef ANDROID
-	bHost.y =	 yBase - 28;
-#ifdef RPI
-	bJoin.y =	 yBase + 4;
-#else
-	bJoin.y =	 yBase;
-#endif
+	const int logoW = (int)(width * 0.5375f);
+	const int logoBottom = 4 + logoW / 4;
+	int top = (int)(height * 0.43f);
+	if (top < logoBottom + 8) top = logoBottom + 8;
+	if (top + bh * 2 + gap > height - 14) top = height - 14 - bh * 2 - gap;
 
-	bOptions.y = yBase + 28 + 2;
-	bTest.y = bBuy.y = bOptions.y;
-	//#endif
+	bPlay.width = bGamespace.width = bw;
+	bPlay.height = bGamespace.height = bh;
+	bPlay.x = bGamespace.x = (width - bw) / 2;
+	bPlay.y = top;
+	bGamespace.y = top + bh + gap;
 
-	// Center buttons
-	bHost.x = (width - bHost.width) / 2;
-	bJoin.x = (width - bJoin.width) / 2;
-	bOptions.x = (width - bJoin.width) / 2;
-	bTest.x = bBuy.x = bOptions.x + bOptions.width + 4;
-	bExit.width = bOptions.width;
-	bExit.height = bOptions.height;
-	bExit.x = bOptions.x + bOptions.width + 4;
-	bExit.y = bOptions.y;
-
-	copyrightPosX = width - minecraft->font->width(copyright) - 1;
-	versionPosX = (width - minecraft->font->width(version)) / 2;// - minecraft->font->width(version) - 2;
+	bOptions.width = bOptions.height = bh;
+	bOptions.x = width - 3 - bh;
+	bOptions.y = height - 3 - bh;
+	bOptions.iconScale = k;
 }
 
-void StartMenuScreen::tick() {
-#ifdef WIN32
-	bExit.visible = bExit.active = true;
-#endif
+void StartMenuScreen::tick()
+{
 	_updateLicense();
 }
 
-void StartMenuScreen::buttonClicked(Button* button) {
-
-	if (button->id == bHost.id)
+void StartMenuScreen::buttonClicked(Button* button)
+{
+	if (button == &bPlay)
 	{
-        #if defined(DEMO_MODE) || defined(APPLE_DEMO_PROMOTION)
+		#if defined(DEMO_MODE) || defined(APPLE_DEMO_PROMOTION)
 			minecraft->setScreen( new SimpleChooseLevelScreen("_DemoLevel") );
 		#else
 			minecraft->screenChooser.setScreen(SCREEN_SELECTWORLD);
 		#endif
 	}
-	if (button->id == bJoin.id)
+	else if (button == &bGamespace)
 	{
-		minecraft->locateMultiplayer();
-		minecraft->screenChooser.setScreen(SCREEN_JOINGAME);
+		minecraft->setScreen(new GamespaceScreen());
 	}
-	if (button->id == bOptions.id)
+	else if (button == &bOptions)
 	{
 		minecraft->setScreen(new OptionsScreen());
-	}
-	if (button->id == bExit.id)
-	{
-	#ifdef WIN32
-		platformRequestQuit();
-	#endif
-	}
-	if (button->id == bTest.id)
-	{
-		//minecraft->setScreen(new PauseScreen());
-		//minecraft->setScreen(new PrerenderTilesScreen());
-	}
-	if (button->id == bBuy.id)
-	{
-		minecraft->platform()->buyGame();
-		//minecraft->setScreen(new BuyGameScreen());
 	}
 }
 
@@ -165,26 +104,18 @@ bool StartMenuScreen::isInGameScreen() { return false; }
 
 void StartMenuScreen::render( int xm, int ym, float a )
 {
-	renderBackground();
+	Ui072::g().background(minecraft, width, height);
 
-#if defined(RPI)
-	TextureId id = minecraft->textures->loadTexture("gui/pi_title.png");
-#else
 	TextureId id = minecraft->textures->loadTexture("gui/title.png");
-#endif
 	const TextureData* data = minecraft->textures->getTemporaryTextureData(id);
-
 	if (data) {
 		minecraft->textures->bind(id);
 
+		const float wh = width * 0.5375f / 2.0f;
+		const float h = wh * 2.0f * (float)data->h / (float)data->w;
 		const float x = (float)width / 2;
 		const float y = 4;
-		//const float scale = Mth::Min(
-		const float wh = Mth::Min((float)width/2.0f, (float)data->w / 2);
-		const float scale = 2.0f * wh / (float)data->w;
-		const float h = scale * (float)data->h;
 
-		// Render title text
 		Tesselator& t = Tesselator::instance;
 		glColor4f2(1, 1, 1, 1);
 		t.begin();
@@ -195,13 +126,14 @@ void StartMenuScreen::render( int xm, int ym, float a )
 		t.draw();
 	}
 
-#if defined(RPI)
-	if (Textures::isTextureIdValid(minecraft->textures->loadAndBindTexture("gui/logo/raknet_high_72.png")))
-		blit(0, height - 12, 0, 0, 43, 12, 256, 72+72);
-#endif
-
-	drawString(font, version, versionPosX, 62, /*50,*/ 0xffcccccc);//0x666666);
-	drawString(font, copyright, copyrightPosX, height - 10, 0xffffff);
+	{
+		const float fs = Ui072::textScale(minecraft);
+		// two lines in the bottom left corner like in 0.7.x: version, then the copyright
+		const int lineH = (int)(9 * fs + 0.5f);
+		const int lowY = height - 4 - (int)(4 * fs);
+		Ui072::g().text(minecraft, "\xA9Mojang AB", 4, lowY, 0xffdddddd, fs);
+		Ui072::g().text(minecraft, footer, 4, lowY - lineH, 0xffdddddd, fs);
+	}
 
 	Screen::render(xm, ym, a);
 }
@@ -212,14 +144,14 @@ void StartMenuScreen::_updateLicense()
 	if (LicenseCodes::isReady(id))
 	{
 		if (LicenseCodes::isOk(id))
-			bJoin.active = bHost.active = bOptions.active = true;
+			bPlay.active = bGamespace.active = bOptions.active = true;
 		else
 		{
 			bool hasBuyButton = minecraft->platform()->hasBuyButtonWhenInvalidLicense();
 			minecraft->setScreen(new InvalidLicenseScreen(id, hasBuyButton));
 		}
 	} else {
-		bJoin.active = bHost.active = bOptions.active = false;
+		bPlay.active = bGamespace.active = bOptions.active = false;
 	}
 }
 

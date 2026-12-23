@@ -18,6 +18,8 @@ public:
     static Recipes* getInstance();
 	const RecipeList& getRecipes();
 	static void		teardownRecipes();
+	// the Nether Reactor Core can only be crafted in worlds where /old_nether was used
+	static void		setNetherReactorRecipe(bool enabled);
 
 	class Type {
 	public:

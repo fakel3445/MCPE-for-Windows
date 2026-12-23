@@ -47,8 +47,20 @@ public:
 	int				getAttackDamage(Entity* entity);
 	float			getDestroySpeed(Tile* tile);
 	bool			canDestroy(Tile* tile);
+
+	// Creative inventory tabs (only when the creative inventory has been set up with them)
+	enum { TAB_BLOCKS = 0, TAB_DECOR, TAB_MECHANISMS, TAB_TOOLS, TAB_MATERIALS, TAB_COUNT };
+	bool			hasCreativeTabs() const { return !creativeTabOfSlot.empty(); }
+	void			getCreativeTabSlots(int tab, std::vector<int>& out) const;
+	static const char* getCreativeTabKey(int tab);
+	static ItemInstance getCreativeTabIcon(int tab);
+	int				addCreative(int tab, ItemInstance* item);
+	// Creative only: puts the item into the selected hotbar slot (uses the matching palette entry, adds one if there is none)
+	bool			giveCreative(const ItemInstance& item);
 private:
 	void			setupDefault();
+	void			setupCreativeItems(int* Sel);
+	std::vector<int> creativeTabOfSlot;
 public:
 	//ItemList armor;
 

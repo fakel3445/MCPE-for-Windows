@@ -3,9 +3,13 @@
 
 //package net.minecraft.client.sound;
 
-#if defined(ANDROID) && !defined(PRE_ANDROID23)
+#if defined(MCPE_MAC)
+	#include "../../platform/audio/SoundSystemMac.h"
+#elif defined(MCPE_WEB)
+	#include "../../platform/audio/SoundSystemWeb.h"
+#elif defined(ANDROID) && !defined(PRE_ANDROID23)
 	#include "../../platform/audio/SoundSystemSL.h"
-#elif defined(__APPLE__)
+#elif (defined(__APPLE__) && !defined(MCPE_MAC))
     #include "../../platform/audio/SoundSystemAL.h"
 #elif defined(WIN32)
 	#include "../../platform/audio/SoundSystemWin.h"
@@ -23,9 +27,13 @@ class SoundEngine
 {
     static const int SOUND_DISTANCE = 16;
 
-	#if defined(ANDROID) && !defined(PRE_ANDROID23) && !defined(RPI)
+	#if defined(MCPE_MAC)
+		SoundSystemMac soundSystem;
+	#elif defined(MCPE_WEB)
+		SoundSystemWeb soundSystem;
+	#elif defined(ANDROID) && !defined(PRE_ANDROID23) && !defined(RPI)
 		SoundSystemSL soundSystem;
-    #elif defined(__APPLE__)
+    #elif (defined(__APPLE__) && !defined(MCPE_MAC))
         SoundSystemAL soundSystem;
 	#elif defined(WIN32)
 		SoundSystemWin soundSystem;

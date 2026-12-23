@@ -30,6 +30,9 @@ public:
 	static const int IdSnowball	= 81;
 	static const int IdThrownEgg= 82;
 	static const int IdPainting = 83;
+	static const int IdMinecart = 84;
+	static const int IdFishingHook = 85;
+	static const int IdBoat = 86;
 };
 
 // For now; mobs 0-63

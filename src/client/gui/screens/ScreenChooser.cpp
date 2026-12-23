@@ -2,6 +2,7 @@
 #include "StartMenuScreen.h"
 #include "SelectWorldScreen.h"
 #include "JoinGameScreen.h"
+#include "PlayScreen.h"
 #include "PauseScreen.h"
 #include "RenameMPLevelScreen.h"
 #include "IngameBlockSelectionScreen.h"
@@ -15,6 +16,16 @@
 Screen* ScreenChooser::createScreen( ScreenId id )
 {
 	Screen* screen = NULL;
+
+#ifdef WIN32
+	// Desktop: main menu, world list and server list are the 0.7.x style screens, with or without touch controls
+	switch (id) {
+	case SCREEN_STARTMENU:	return new StartMenuScreen();
+	case SCREEN_SELECTWORLD:
+	case SCREEN_JOINGAME:	return new PlayScreen();
+	default: break;
+	}
+#endif
 
 	if (_mc->useTouchscreen()) {
 		switch (id) {

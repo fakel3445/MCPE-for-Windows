@@ -87,6 +87,15 @@
     <ClCompile Include="..\..\src\world\level\levelgen\RandomLevelSource.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\world\level\levelgen\NetherLevelSource.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\world\level\PortalForcer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\world\level\tile\PortalTile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\world\level\material\Material.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

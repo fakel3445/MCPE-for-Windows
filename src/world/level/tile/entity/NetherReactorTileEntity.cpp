@@ -152,7 +152,15 @@ void NetherReactorTileEntity::spawnItem() {
 }
 
 ItemInstance NetherReactorTileEntity::getSpawnItem() {
-	int itemType = level->random.nextInt(8);
+	return rollSpawnItem(level->random);
+}
+
+ItemInstance NetherReactorTileEntity::GetLowOddsSpawnItem() {
+	return rollLowOddsItem(level->random);
+}
+
+ItemInstance NetherReactorTileEntity::rollSpawnItem(Random& random) {
+	int itemType = random.nextInt(8);
 	switch(itemType) {
 	    case 0: return ItemInstance(Item::yellowDust, 3);
 		case 1: return ItemInstance(Item::seeds_melon);
@@ -161,12 +169,12 @@ ItemInstance NetherReactorTileEntity::getSpawnItem() {
 		case 4: return ItemInstance(Item::reeds);
 		case 5: return ItemInstance(Tile::cactus);
 		case 6: return ItemInstance(Item::netherQuartz, 4);
-		default: return GetLowOddsSpawnItem();
+		default: return rollLowOddsItem(random);
 	}
 }
 
-ItemInstance NetherReactorTileEntity::GetLowOddsSpawnItem() {
-	if(level->random.nextInt(10) <= 9 ) {
+ItemInstance NetherReactorTileEntity::rollLowOddsItem(Random& random) {
+	if(random.nextInt(10) <= 9 ) {
 		static Item* items[] = {
 			Item::arrow,
 			Item::bed,
@@ -178,14 +186,14 @@ ItemInstance NetherReactorTileEntity::GetLowOddsSpawnItem() {
 			Item::painting,
 			Item::door_wood
 		};
-		int itemIndex = level->random.nextInt(sizeof(items) / 4);
+		int itemIndex = random.nextInt((int)(sizeof(items) / sizeof(items[0])));
 		Item* itemToSpawn = items[itemIndex];
 		return ItemInstance(itemToSpawn);
 	} else {
 		static Tile* tiles[] = {
 			Tile::bookshelf
 		};
-		int tileIndex = level->random.nextInt(sizeof(tiles) / 4);
+		int tileIndex = random.nextInt((int)(sizeof(tiles) / sizeof(tiles[0])));
 		Tile* tileToSpawn = tiles[tileIndex];
 		return ItemInstance(tileToSpawn);
 	}
@@ -193,7 +201,7 @@ ItemInstance NetherReactorTileEntity::GetLowOddsSpawnItem() {
 
 bool NetherReactorTileEntity::checkLevelChange( int progress ) {
 	static const int levelChangeTime[] = {10, 13, 20, 22, 25, 30, 34, 36, 38, 40};
-	const int count = sizeof(levelChangeTime) / 4;
+	const int count = (int)(sizeof(levelChangeTime) / sizeof(levelChangeTime[0]));
 	for(int a = 0; a < count; ++a) {
 		if(levelChangeTime[a] == progress)
 			return true;

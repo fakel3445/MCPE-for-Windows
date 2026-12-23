@@ -101,6 +101,13 @@ private:
 	int sentInventoryItemData;
 
 	int armorTypeHash;
+
+	// a guest rides a boat / pig / minecart: the host decides, we only follow it and send our keys
+	void followMount();
+	void sendRiderInput();
+	int rideLostTicks;
+	int riderInputTimer;
+	int sentRiderFwd, sentRiderStrafe, sentRiderFlags;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_PLAYER__LocalPlayer_H__*/

@@ -35,7 +35,14 @@ public:
 	{}
 
 	virtual void readBytes(void* data, int bytes) {
+		if (bytes <= 0) return;
+		// reading past the end leaves the target untouched: hand out zeros instead of stack garbage
+		memset(data, 0, bytes);
 		_bitStream.ReadBits((unsigned char*) data, bytes * 8);
+	}
+
+	virtual int bytesLeft() {
+		return (int) (_bitStream.GetNumberOfUnreadBits() / 8);
 	}
 
 	RakNet::BitStream& getBitStream() {

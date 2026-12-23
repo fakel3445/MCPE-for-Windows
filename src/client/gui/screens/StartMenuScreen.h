@@ -2,8 +2,10 @@
 #define NET_MINECRAFT_CLIENT_GUI_SCREENS__StartMenuScreen_H__
 
 #include "../Screen.h"
-#include "../components/Button.h"
+#include "../Ui072.h"
 
+// Main menu in the style of Pocket Edition 0.7.x: blurred world picture, logo, "Play" and "Gamespace"
+// buttons and a wrench button (options) in the lower right corner.
 class StartMenuScreen: public Screen
 {
 public:
@@ -22,18 +24,11 @@ public:
 private:
 	void _updateLicense();
 
-	Button bHost;
-	Button bJoin;
-	Button bOptions;
-	Button bTest;
-	Button bExit; // only visible in fullscreen (Windows)
-	Button bBuy;
+	Btn072 bPlay;
+	Btn072 bGamespace;
+	Btn072 bOptions;
 
-	std::string copyright;
-	int copyrightPosX;
-
-	std::string version;
-	int versionPosX;
+	std::string footer;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__StartMenuScreen_H__*/

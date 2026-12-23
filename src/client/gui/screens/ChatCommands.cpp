@@ -4,6 +4,7 @@
 #include "../Gui.h"
 #include "../../../locale/I18n.h"
 #include "../../../world/level/Level.h"
+#include "../../../world/level/LevelConstants.h"
 #include "../../player/LocalPlayer.h"
 #include "../../../world/entity/player/Player.h"
 #include "../../../world/entity/player/Inventory.h"
@@ -49,6 +50,9 @@ static bool parseInt(const std::string& s, int& out) {
 	return true;
 }
 
+// strtod also accepts "nan", "inf" and 1e999: a player at such a position breaks the whole world
+static bool sane(double v) { return v == v && v < 1.0e7 && v > -1.0e7; }
+
 static bool parseCoord(const std::string& s, float current, float& out) {
 	if (s.empty()) return false;
 	if (s[0] == '~') {
@@ -56,14 +60,14 @@ static bool parseCoord(const std::string& s, float current, float& out) {
 		if (s.size() > 1) {
 			char* end = 0;
 			double v = strtod(s.c_str() + 1, &end);
-			if (*end != 0) return false;
+			if (*end != 0 || !sane(v)) return false;
 			out += (float)v;
 		}
 		return true;
 	}
 	char* end = 0;
 	double v = strtod(s.c_str(), &end);
-	if (*end != 0) return false;
+	if (*end != 0 || !sane(v)) return false;
 	out = (float)v;
 	return true;
 }
@@ -137,6 +141,7 @@ void ChatCommands::execute(Minecraft* mc, const std::string& line)
 		say(mc, "/tp <x> <y> <z>   (/spawn)");
 		say(mc, "/heal   /kill   /clear   /pos   /say <text>");
 		say(mc, "/difficulty <peaceful|easy|normal|hard>");
+		say(mc, "/old_nether [on|off]   (Nether Reactor: craft + light)");
 		say(mc, I18n::get("chat.help.we"));
 	}
 	else if (cmd == "gamemode" || cmd == "gm") {
@@ -164,9 +169,9 @@ void ChatCommands::execute(Minecraft* mc, const std::string& line)
 			if (!p->inventory->add(inst)) { delete inst; break; }
 			given += n;
 		}
-		char buf[200];
-		sprintf(buf, "%s: %d x %s", I18n::get("chat.give.done").c_str(), given, I18n::getDescriptionString(ItemInstance(id, 1, data)).c_str());
-		say(mc, buf);
+		char num[16];
+		sprintf(num, "%d", given);
+		say(mc, I18n::get("chat.give.done") + ": " + num + " x " + I18n::getDescriptionString(ItemInstance(id, 1, data)));
 		if (given < count) say(mc, I18n::get("chat.give.full"));
 	}
 	else if (cmd == "time" || cmd == "timeset") {
@@ -199,6 +204,13 @@ void ChatCommands::execute(Minecraft* mc, const std::string& line)
 		if (!parseCoord(w[1], p->x, x) || !parseCoord(w[2], feetY, y) || !parseCoord(w[3], p->z, z)) {
 			say(mc, I18n::get("chat.badArgument")); return;
 		}
+		// stay inside the world (x/z) and do not start in the void far below / sky far above
+		if (x < 0.5f) x = 0.5f;
+		if (z < 0.5f) z = 0.5f;
+		if (x > LEVEL_WIDTH - 0.5f) x = LEVEL_WIDTH - 0.5f;
+		if (z > LEVEL_DEPTH - 0.5f) z = LEVEL_DEPTH - 0.5f;
+		if (y < -32.0f) y = -32.0f;
+		if (y > 1000.0f) y = 1000.0f;
 		p->moveTo(x, y + p->heightOffset, z, p->yRot, p->xRot);
 		char buf[100];
 		sprintf(buf, "%s %.1f %.1f %.1f", I18n::get("chat.tp.done").c_str(), x, y, z);
@@ -228,6 +240,24 @@ void ChatCommands::execute(Minecraft* mc, const std::string& line)
 		std::string text;
 		for (size_t i = 1; i < w.size(); ++i) text += (i > 1? " " : "") + w[i];
 		sayAll(mc, (cmd == "me"? "* " + mc->options.username + " " : "[" + mc->options.username + "] ") + text);
+	}
+	else if (cmd == "oldnether") {
+		// "/old_nether [on|off]": the old way to the Nether: the Nether Reactor can be crafted and lit in this world
+		// (the portal frame of obsidian works always)
+		bool on = true;
+		if (w.size() > 1) {
+			std::string a = normalize(w[1]);
+			if (a == "off" || a == "0" || a == "false") on = false;
+			else if (!(a == "on" || a == "1" || a == "true")) { say(mc, "/old_nether [on|off]"); return; }
+		}
+		mc->setOldNetherEnabled(on);
+		if (on) {
+			say(mc, "Nether Reactor enabled for this world.");
+			say(mc, "Craft: 3 rows of iron, diamond, iron.");
+			say(mc, "Build the pattern around it, tap the core.");
+		} else {
+			say(mc, "Nether Reactor disabled for this world.");
+		}
 	}
 	else if (cmd == "difficulty") {
 		if (w.size() < 2) { say(mc, "/difficulty <peaceful|easy|normal|hard>"); return; }

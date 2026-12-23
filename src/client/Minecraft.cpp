@@ -19,6 +19,8 @@
 #include "../network/ServerSideNetworkHandler.h"
 #include "../world/entity/player/Player.h"
 #include "../world/entity/player/Inventory.h"
+#include "../world/level/tile/NetherReactor.h"
+#include "../world/item/crafting/Recipes.h"
 #include "../network/packet/SendInventoryPacket.h"
 #include "../network/packet/PlayerArmorEquipmentPacket.h"
 //#include "../network/Packet.h"
@@ -49,6 +51,7 @@
 #include "../Performance.h"
 #include "../LicenseCodes.h"
 #include "../util/PerfTimer.h"
+#include "../util/Crumb.h"
 #include "../util/PerfRenderer.h"
 #include "player/input/MouseBuildInput.h"
 
@@ -84,6 +87,10 @@
 #endif
 #include "../world/Difficulty.h"
 #include "../server/ServerLevel.h"
+#include "../world/level/dimension/NetherDimension.h"
+#include "../world/level/PortalForcer.h"
+#include "../world/level/tile/PortalTile.h"
+#include "gui/screens/ProgressScreen.h"
 #ifdef CREATORMODE
 #include "../server/CreatorLevel.h"
 #endif
@@ -150,6 +157,9 @@ bool Minecraft::useAmbientOcclusion = false;
 // ---------------------------------------------------------------------------
 #ifdef WIN32
 void platformMakeDir(const char* path);
+#ifdef MCPE_WEB
+void platformOfferDownload(const char* path); // main_web.h
+#endif
 
 static bool g_screenshotRequested = false;
 static bool g_isoScreenshotRequested = false;
@@ -281,13 +291,21 @@ Minecraft::Minecraft()
 #endif
 	width(1), height(1),
 	//_respawnPlayerTicks(-1),
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     _isSuperFast(false),
 #endif
 	_powerVr(false),
 	commandPort(4711),
 	reserved_d1(0),reserved_d2(0),
-	reserved_f1(0),reserved_f2(0)
+	reserved_f1(0),reserved_f2(0),
+	_oldNetherEnabled(false),
+	_hasPendingDimensionChange(false),
+	_pendingDimension(0),
+	_pendingRespawn(false),
+	_transferPlayer(NULL),
+	_transferRespawn(false),
+	_transferFromDimension(0),
+	_transferX(0), _transferY(0), _transferZ(0)
 {
 //#ifdef ANDROID
 
@@ -324,6 +342,9 @@ Minecraft::~Minecraft()
 		screen = NULL;
 	}
 #endif
+	delete _transferPlayer;	// only set while a dimension change is in progress
+	_transferPlayer = NULL;
+
 	if (level != NULL) {
 		level->saveGame();
 		if (level->getChunkSource())
@@ -352,8 +373,55 @@ Minecraft::~Minecraft()
 extern volatile int g_middleClick;
 extern int g_vsync;
 #endif
+CrumbTrail g_crumbs;
+void (*g_crumbHook)(const char*) = 0;
+
+// --- small helpers for the marker files of a world (see _writeDimensionMarkers) ---
+static bool markerExists(const std::string& path) {
+	FILE* f = fopen(path.c_str(), "rb");
+	if (!f) return false;
+	fclose(f);
+	return true;
+}
+static void markerWrite(const std::string& path) {
+	FILE* f = fopen(path.c_str(), "wb");
+	if (f) { fputs("1", f); fclose(f); }
+}
+
+std::string Minecraft::_worldPath() {
+	if (_levelId.empty() || !storageSource) return "";
+	return storageSource->getLevelPath(_levelId);
+}
+
 void Minecraft::selectLevel( const std::string& levelId, const std::string& levelName, const LevelSettings& settings )
 {
+	MC_CRUMB("M selectLevel: begin");
+	_levelId = levelId;
+	_levelName = levelName;
+	_hasPendingDimensionChange = false;
+	bool startInNether = false;
+	bool oldNether = false;
+	if (levelId != LevelStorageSource::TempLevelId) {
+		const std::string worldPath = _worldPath();
+		if (!worldPath.empty()) {
+			oldNether = markerExists(worldPath + "/old_nether");
+#if !defined(DEMO_MODE) && !defined(STANDALONE_SERVER) && !defined(CREATORMODE)
+			// the game was left while the player was in the Nether: go back there
+			startInNether = markerExists(worldPath + "/DIM-1/active");
+#endif
+		}
+	}
+	// the Nether Reactor (crafting + lighting) belongs to the world that has asked for it with /old_nether
+	setOldNetherEnabled(oldNether, false);
+
+	if (startInNether) {
+		level = new ServerLevel(
+			storageSource->selectLevel(levelId + "/DIM-1", false),
+			levelName,
+			settings,
+			SharedConstants::GeneratorVersion,
+			new NetherDimension());
+	} else
 #if defined(CREATORMODE)
 	level = new CreatorLevel(
 #else
@@ -364,11 +432,14 @@ void Minecraft::selectLevel( const std::string& levelId, const std::string& leve
 		settings,
 		SharedConstants::GeneratorVersion);
 
+	MC_CRUMB("M selectLevel: level object created");
 	// note: settings is useless beyond this point, since it's
 	//       either copied to LevelData (or LevelData read from file)
 	setLevel(level, "Generating level");
+	MC_CRUMB("M selectLevel: setLevel done");
 	setIsCreativeMode(level->getLevelData()->getGameType() == GameType::Creative);
 	_running = true;
+	MC_CRUMB("M selectLevel: end");
 }
 
 void Minecraft::setLevel(Level* level, const std::string& message /* ="" */, LocalPlayer* forceInsertPlayer /* = NULL */) {
@@ -442,6 +513,8 @@ void Minecraft::leaveGame(bool renameLevel /*=false*/)
 	if (saveLevel) {
 		// If server or wanting to save level as client, save all unsaved chunks!
 		level->getChunkSource()->saveAll(true);
+		// the Nether is entered again where it was left (see selectLevel), so write the player down too
+		if (level->dimension->id != 0) level->saveLevelData();
 	}
 
 	LOGI("Clearing levels\n");
@@ -480,6 +553,7 @@ void Minecraft::leaveGame(bool renameLevel /*=false*/)
 }
 
 void Minecraft::prepareLevel(const std::string& title) {
+	MC_CRUMB("W prepareLevel: begin");
 	LOGI("status: 1\n");
 	progressStageStatusId = 1;
 
@@ -509,6 +583,7 @@ void Minecraft::prepareLevel(const std::string& title) {
         }
     }
 	A.stop();
+	MC_CRUMB("W prepareLevel: chunks generated");
 	level->setUpdateLights(true);
 
 	C.start();
@@ -528,11 +603,16 @@ void Minecraft::prepareLevel(const std::string& title) {
 
 	LOGI("status: 3\n");
 	progressStageStatusId = 3;
+	MC_CRUMB("W prepareLevel: saving");
 	if (level->isNew()) {
 		level->setInitialSpawn(); // @note: should obviously be called from Level itself
+		MC_CRUMB("W prepareLevel: spawn set");
 		level->saveLevelData();
+		MC_CRUMB("W prepareLevel: level data saved");
 		level->getChunkSource()->saveAll(false);
+		MC_CRUMB("W prepareLevel: chunks saved");
 		level->saveGame();
+		MC_CRUMB("W prepareLevel: game saved");
 	} else {
 		level->saveLevelData();
 		level->loadEntities();
@@ -543,8 +623,10 @@ void Minecraft::prepareLevel(const std::string& title) {
 	LOGI("status: 2\n");
 
 	D.start();
+	MC_CRUMB("W prepareLevel: prepare()");
 	level->prepare();
 	D.stop();
+	MC_CRUMB("W prepareLevel: end");
 
 	A.print("Generate level: ");
 	L.print(" - light: ");
@@ -583,6 +665,8 @@ void Minecraft::update() {
 		raknetInstance->runEvents(netCallback);
 	}
 
+	_processDimensionChange();
+
 	TIMER_PUSH("tick");
 	int toTick = timer.ticks;
 	for (int i = 0; i < toTick; ++i, ++ticks)
@@ -620,6 +704,9 @@ void Minecraft::update() {
 		if (g_screenshotRequested) {
 			g_screenshotRequested = false;
 			std::string f = saveScreenshot(width, height, "");
+			#ifdef MCPE_WEB
+			if (!f.empty()) platformOfferDownload(f.c_str()); // lets the browser download the PNG
+			#endif
 			gui.addMessage(f.empty()? I18n::get("screenshot.failed") : I18n::get("screenshot.saved") + " " + f);
 		}
 		#endif
@@ -746,7 +833,7 @@ void Minecraft::tick(int nTick, int maxTick) {
 	textures->loadAndBindTexture("terrain.png");
 	if (!pause && !(screen && !screen->renderGameBehind())) {
 		#if !defined(RPI)
-			#ifdef __APPLE__
+			#if defined(__APPLE__) && !defined(MCPE_MAC)
 			if (isSuperFast())
 			#endif
 			{
@@ -843,7 +930,7 @@ void Minecraft::tickInput() {
 
 		if (e.action == MouseAction::ACTION_WHEEL) {
 			Inventory* v = player->inventory;
-			int numSlots = gui.getNumSlots() - 1;
+			int numSlots = gui.getNumItemSlots();
 			int slot = (v->selected - e.dy + numSlots) % numSlots;
 			v->selectSlot(slot);
 		}
@@ -917,7 +1004,7 @@ void Minecraft::tickInput() {
 					int digit = key - '0';
 					int slot = digit - 1;
 
-					if (slot >= 0 && slot < gui.getNumSlots()-1)
+					if (slot >= 0 && slot < gui.getNumItemSlots())
 						player->inventory->selectSlot(slot);
 
 					#if defined(WIN32) && defined(_DEBUG)
@@ -955,12 +1042,14 @@ void Minecraft::tickInput() {
 					setScreen(new ChatScreen("/", '/'));
 				if (key == Keyboard::KEY_F2)
 					g_screenshotRequested = true;
+			#if !defined(MCPE_WEB) // browser demo: no debug overlay / isometric shot, F5 stays "reload page"
 				if (key == Keyboard::KEY_F3)
 					options.showDebugInfo = !options.showDebugInfo;
 				if (key == Keyboard::KEY_F5)
 					options.thirdPersonView = !options.thirdPersonView;
 				if (key == Keyboard::KEY_F7)
 					g_isoScreenshotRequested = true;
+			#endif
 			#endif
 			#if defined(WIN32) && defined(_DEBUG) // debug keys: only in Debug builds
 				if (key == Keyboard::KEY_F) {
@@ -1405,6 +1494,11 @@ void Minecraft::init()
 	textures = new Textures(&options, platform());
 	textures->addDynamicTexture(new WaterTexture());
 	textures->addDynamicTexture(new WaterSideTexture());
+	textures->addDynamicTexture(new CompassTexture(this, textures));
+	textures->addDynamicTexture(new WatchTexture(this, textures));
+	textures->addDynamicTexture(new PortalTexture());
+	textures->addDynamicTexture(new FireTexture(0));
+	textures->addDynamicTexture(new FireTexture(1));
 	gui.texturesLoaded(textures);
 
 	levelRenderer = new LevelRenderer(this);
@@ -1434,14 +1528,14 @@ void Minecraft::setSize(int w, int h) {
 	height = h;
 
 	if (width >= 1000) {
-        #ifdef __APPLE__
+        #if defined(__APPLE__) && !defined(MCPE_MAC)
             Gui::GuiScale = (width > 2000)? 8.0f : 4.0f;
         #else
             Gui::GuiScale = 4.0f;
         #endif
     }
 	else if (width >= 800) {
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
         Gui::GuiScale = 4.0f;
 #else
 		Gui::GuiScale = 3.0f;
@@ -1510,7 +1604,7 @@ void Minecraft::_reloadInput() {
 	if (useTouchscreen()) {
 		inputHolder = new TouchInputHolder(this, &options);
 	} else {
-		#if defined(ANDROID) || defined(__APPLE__) 
+		#if defined(ANDROID) || (defined(__APPLE__) && !defined(MCPE_MAC)) 
 			inputHolder = new CustomInputHolder(
 				new XperiaPlayInput(&options),
 				new ControllerTurnInput(2, ControllerTurnInput::MODE_DELTA),
@@ -1544,6 +1638,15 @@ void Minecraft::locateMultiplayer() {
 
 	raknetInstance->pingForHosts(19132);
 	netCallback = new ClientSideNetworkHandler(this, raknetInstance);
+}
+
+std::string Minecraft::getAnnounceName() {
+	std::string n = user ? user->name : options.username;
+	if (level && level->getLevelData()) {
+		std::string w = level->getLevelData()->getLevelName();
+		if (!w.empty()) n += "|" + w;
+	}
+	return n;
 }
 
 void Minecraft::cancelLocateMultiplayer() {
@@ -1629,25 +1732,46 @@ void Minecraft::generateLevel( const std::string& message, Level* level )
 
 void Minecraft::_levelGenerated()
 {
+	MC_CRUMB("M levelGenerated: begin");
+	bool transferred = false;
 #ifndef STANDALONE_SERVER
+	if (player == NULL && _transferPlayer != NULL) {
+		// we came here through a portal: the same player continues in the new level
+		player = _transferPlayer;
+		_transferPlayer = NULL;
+		transferred = true;
+		player->setLevel(level);
+		player->dimension = level->dimension->id;
+	}
 	if (player == NULL) {
 		player = (LocalPlayer*) gameMode->createPlayer(level);
+		MC_CRUMB("M levelGenerated: player created");
 		gameMode->initPlayer(player);
+		MC_CRUMB("M levelGenerated: player initialised");
 	}
 
 	if (player) {
 		player->input = inputHolder->getMoveInput();
 	}
 
+	MC_CRUMB("M levelGenerated: renderer");
 	if (levelRenderer != NULL) levelRenderer->setLevel(level);
 	if (particleEngine != NULL) particleEngine->setLevel(level);
 
+	MC_CRUMB("M levelGenerated: adjustPlayer");
 	gameMode->adjustPlayer(player);
 	gui.onLevelGenerated();
 #endif
 
+	MC_CRUMB("M levelGenerated: validateSpawn");
 	level->validateSpawn();
-	level->loadPlayer(player, true);
+	MC_CRUMB("M levelGenerated: loadPlayer");
+	if (transferred) {
+		_placeTransferredPlayer();
+	} else {
+		level->loadPlayer(player, true);
+	}
+	MC_CRUMB("M levelGenerated: player loaded");
 	// if we are client side, we trust the server to have given us a correct position
 	if (player && !level->isClientSide) {
 		player->resetPos(false);
@@ -1656,24 +1780,33 @@ void Minecraft::_levelGenerated()
 	this->cameraTargetPlayer = player;
 
 	if (raknetInstance->isServer())
-		raknetInstance->announceServer(user->name);
+		raknetInstance->announceServer(getAnnounceName());
 
+	MC_CRUMB("M levelGenerated: network");
 	if (netCallback) {
 		netCallback->levelGenerated(level);
 	}
 
-#if defined(WIN32) || defined(RPI)
+	MC_CRUMB("M levelGenerated: command server");
+#if (defined(WIN32) && !defined(MCPE_WEB)) || defined(RPI)
+	if (_commandServer && transferred) {
+		// the command server already runs (it uses Minecraft::level, so it follows the player into the new level)
+	} else {
 	if (_commandServer) {
 		delete _commandServer;
 	}
 	_commandServer = new CommandServer(this);
 	_commandServer->init(commandPort);
+	}
 #endif
+
+	if (transferred) _writeDimensionMarkers();
 
 	// Hack to (hopefully) get the players to show (note: in LevelListener
 	// instead, since adding yourself always generates a entityAdded)
 	//EntityRenderDispatcher::getInstance()->onGraphicsReset();
 	_hasSignaledGeneratingLevelFinished = true;
+	MC_CRUMB("M levelGenerated: done");
 }
 
 Player* Minecraft::respawnPlayer(int playerId) {
@@ -1698,6 +1831,17 @@ void Minecraft::resetPlayer(Player* player) {
 		p = level->getSharedSpawnPos();
 	}
 	player->setPos((float)p.x + 0.5f, (float)p.y + 1.0f, (float)p.z + 0.5f);
+
+	// A friend who dies in the Nether comes back next to somebody who is still there (the world spawn
+	// point is somewhere in the rock). The host who dies is sent to the overworld instead.
+	if (level->dimension->id == Dimension::NETHER && !player->hasRespawnPosition() && (player != this->player || level->isClientSide)) {
+		for (unsigned int i = 0; i < level->players.size(); ++i) {
+			Player* other = level->players[i];
+			if (other == player || other->health <= 0) continue;
+			player->setPos(other->x, other->y, other->z);
+			break;
+		}
+	}
 	player->resetPos(true);
 
 	gameMode->initAbilities(player->abilities);
@@ -1720,6 +1864,223 @@ void Minecraft::respawnPlayer() {
 	// tell server (or other client) that we re-spawned
 	RespawnPacket packet(player);
 	raknetInstance->send(packet);
+
+	// the respawn point is in the overworld (the host takes the friends who are connected along)
+	if (level && !level->isClientSide && level->dimension->id != 0 && canChangeDimension())
+		requestDimensionChange(0, true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dimensions
+// ---------------------------------------------------------------------------------------------
+int Minecraft::getDimensionId() {
+	return level ? level->dimension->id : 0;
+}
+
+void Minecraft::setOldNetherEnabled(bool enabled, bool remember /*= true*/) {
+	_oldNetherEnabled = enabled;
+	NetherReactor::setEnabled(enabled);
+	Recipes::setNetherReactorRecipe(enabled);
+
+	if (remember) {
+		const std::string worldPath = _worldPath();
+		if (!worldPath.empty()) {
+			if (enabled) markerWrite(worldPath + "/old_nether");
+			else remove((worldPath + "/old_nether").c_str());
+		}
+	}
+
+	// the creative inventory of the player who is already in the world
+	if (player && player->inventory && player->inventory->isCreative() && player->inventory->hasCreativeTabs()) {
+		Inventory* inv = player->inventory;
+		bool has = false;
+		for (int i = 0; i < inv->getContainerSize(); ++i) {
+			ItemInstance* it = inv->getItem(i);
+			if (it && it->id == Tile::netherReactor->id) { has = true; break; }
+		}
+		// (when it is switched off again it just stays in the list until the next time the world is loaded)
+		if (enabled && !has) inv->addCreative(Inventory::TAB_BLOCKS, new ItemInstance(Tile::netherReactor));
+	}
+}
+
+bool Minecraft::canEnableNether() {
+#if defined(DEMO_MODE) || defined(STANDALONE_SERVER) || defined(CREATORMODE)
+	return false;
+#else
+	// (every world started from the menu is also hosted for the LAN, so netCallback is no reason to say no)
+	if (!level || !player || level->isClientSide) return false;
+	if (_levelId.empty() || _levelId == LevelStorageSource::TempLevelId) return false;
+	return !_worldPath().empty();
+#endif
+}
+
+bool Minecraft::canChangeDimension() {
+	// (guests of a LAN game follow the host: ServerSideNetworkHandler moves them into the new level)
+	return canEnableNether();
+}
+
+void Minecraft::requestDimensionChange(int dimensionId, bool respawn /*= false*/) {
+	if (!canChangeDimension()) return;
+	if (isGeneratingLevel || !_hasSignaledGeneratingLevelFinished) return;
+	if (dimensionId != 0 && dimensionId != Dimension::NETHER) return;
+	_hasPendingDimensionChange = true;
+	_pendingDimension = dimensionId;
+	_pendingRespawn = respawn;
+}
+
+// Runs at the start of update(), never while a level is ticking its entities.
+void Minecraft::_processDimensionChange() {
+	if (!_hasPendingDimensionChange) return;
+	_hasPendingDimensionChange = false;
+
+#ifndef STANDALONE_SERVER
+	const int target = _pendingDimension;
+	const bool respawn = _pendingRespawn;
+	_pendingRespawn = false;
+
+	if (!canChangeDimension()) return;
+	if (isGeneratingLevel || !_hasSignaledGeneratingLevelFinished || _transferPlayer) return;
+	const int from = level->dimension->id;
+	if (from == target) return;
+
+	MC_CRUMB("M changeDimension: begin");
+	LocalPlayer* travelling = player;
+
+	// where we left, in blocks (the portal on the other side is looked for around the same place)
+	_transferFromDimension = from;
+	_transferX = travelling->x;
+	_transferY = travelling->y - travelling->heightOffset;
+	_transferZ = travelling->z;
+	_transferRespawn = respawn;
+
+	const long seed = level->getSeed();
+	const int gameType = level->getLevelData()->getGameType();
+
+	// 1. write the old dimension down (the player is still in it, so the position next to the portal is saved)
+	level->saveLevelData();
+	level->saveGame();
+	level->getChunkSource()->saveAll(true);
+	MC_CRUMB("M changeDimension: saved");
+
+	// 2. take the player out of it, so deleting the level does not delete the player
+	cameraTargetPlayer = NULL;
+	level->detachPlayer(travelling);
+	travelling->fishingHookId = 0;	// the bobber and the vehicle stay behind in the old level
+	travelling->ridingCart = false;
+	travelling->inPortal = false;
+	// no player is set while the loading screen opens, so releaseMouse() cannot let go of the keys:
+	// a key released during the loading screen would stay "pressed" (the player keeps jumping)
+	travelling->releaseAllKeys();
+
+	// a LAN host: the network handler must not keep (or use) the level that is about to go
+	if (netCallback) netCallback->levelGenerated(NULL);
+
+	if (levelRenderer) levelRenderer->setLevel(NULL);
+	if (particleEngine) particleEngine->setLevel(NULL);
+
+	delete level->getLevelStorage();
+	delete level;
+	level = NULL;
+	_transferPlayer = travelling;
+	player = NULL;
+	MC_CRUMB("M changeDimension: old level deleted");
+
+	// 3. the new one. It is generated (or loaded) like any other level; _levelGenerated() then puts the player in it.
+	Dimension* dimension = NULL;
+	std::string path = _levelId;
+	if (target == Dimension::NETHER) {
+		dimension = new NetherDimension();
+		path = _levelId + "/DIM-1";
+	}
+	level = new ServerLevel(
+		storageSource->selectLevel(path, false),
+		_levelName,
+		LevelSettings(seed, gameType),
+		SharedConstants::GeneratorVersion,
+		dimension);
+	setLevel(level, "Generating level");
+	setScreen(new ProgressScreen());
+	MC_CRUMB("M changeDimension: new level started");
+#endif
+}
+
+// A LAN guest follows the host into another dimension. Runs from the network events at the start of update(),
+// never while a level is ticking.
+LocalPlayer* Minecraft::takePlayerOutOfLevel() {
+#ifdef STANDALONE_SERVER
+	return NULL;
+#else
+	if (!level || !player || !level->isClientSide) return NULL;
+	if (isGeneratingLevel || !_hasSignaledGeneratingLevelFinished) return NULL;
+
+	// (an open inventory or chest screen belongs to the old level)
+	setScreen(new ProgressScreen());
+
+	LocalPlayer* travelling = player;
+	cameraTargetPlayer = NULL;
+	level->detachPlayer(travelling);
+	travelling->fishingHookId = 0;	// the bobber and the vehicle stay behind in the old level
+	travelling->ridingCart = false;
+	travelling->inPortal = false;
+	travelling->releaseAllKeys();
+
+	if (netCallback) netCallback->levelGenerated(NULL);
+	if (levelRenderer) levelRenderer->setLevel(NULL);
+	if (particleEngine) particleEngine->setLevel(NULL);
+
+	delete level->getLevelStorage();
+	delete level;
+	level = NULL;
+	player = NULL;
+	return travelling;
+#endif
+}
+
+// Called from _levelGenerated() with player == the traveller, who is not in any level yet.
+void Minecraft::_placeTransferredPlayer() {
+	Player* p = player;
+
+	if (_transferRespawn) {
+		// back from the dead: bed or world spawn of the overworld
+		Pos sp = p->hasRespawnPosition() ? p->getRespawnPosition() : level->getSharedSpawnPos();
+		p->setPos((float)sp.x + 0.5f, (float)sp.y + 1.0f, (float)sp.z + 0.5f);
+		p->resetPos(true);
+	} else {
+		float tx = _transferX, tz = _transferZ, ty = _transferY;
+		if (tx < 0) tx = 0; if (tx > 255) tx = 255;
+		if (tz < 0) tz = 0; if (tz > 255) tz = 255;
+		if (level->dimension->id == Dimension::NETHER) {
+			if (ty < 36) ty = 36; if (ty > 116) ty = 116;
+		} else {
+			if (ty < 6) ty = 6; if (ty > 118) ty = 118;
+		}
+
+		float ox = tx, oy = ty, oz = tz;
+		PortalForcer::findOrCreatePortal(level, tx, ty, tz, ox, oy, oz);
+		p->moveTo(ox, oy, oz, p->yRot, p->xRot);
+	}
+
+	p->xd = p->yd = p->zd = 0;
+	p->fallDistance = 0;
+	if (player) player->releaseAllKeys();
+	p->inPortal = false;
+	p->portalTime = p->oPortalTime = 0;
+	p->portalCooldown = 10;	// do not go straight back while still standing in the portal
+
+	level->addEntity(p);
+}
+
+// <world>/DIM-1/active exists while the player is in the Nether (see selectLevel).
+void Minecraft::_writeDimensionMarkers() {
+	const std::string worldPath = _worldPath();
+	if (worldPath.empty()) return;
+	if (level->dimension->id == Dimension::NETHER) {
+		markerWrite(worldPath + "/DIM-1/active");
+	} else {
+		remove((worldPath + "/DIM-1/active").c_str());
+	}
+	// save now, so that quitting right after arriving does not lose where we are
+	level->saveLevelData();
 }
 
 void Minecraft::onGraphicsReset()
@@ -1807,6 +2168,7 @@ int g_diagOff = 0; // diagnostic bisect mask (see main_win32.h)
 
 void Minecraft::debugStats(char* buf, int n) {
 	buf[0] = 0;
+#ifndef STANDALONE_SERVER
 	if (!level) return;
 	_snprintf(buf, n, "entities=%d tileEnt=%d particles=%d lightQ=%d dirtyChunks=%d",
 		(int)level->entities.size(), (int)level->tileEntities.size(),
@@ -1814,6 +2176,7 @@ void Minecraft::debugStats(char* buf, int n) {
 		level->debugLightUpdates(),
 		levelRenderer ? levelRenderer->debugDirty() : -1);
 	buf[n - 1] = 0;
+#endif
 }
 
 bool Minecraft::isCreativeMode() {
@@ -1862,6 +2225,12 @@ void Minecraft::optionUpdated( const Options::Option* option, bool value ) {
 	if (option == &Options::Option::CROSSHAIR_MODE || option == &Options::Option::USE_TOUCHSCREEN) {
 		// Switch between touch controls and crosshair (Java-style) controls right away
 		_reloadInput();
+		gui.onConfigChanged(createConfig(this)); // the number of hotbar slots differs
+	}
+	if (option == &Options::Option::FANCY_GRAPHICS) {
+		// leaves with holes / opaque leaves are part of the chunk geometry: build it again
+		if (levelRenderer && level && isLevelGenerated()) levelRenderer->allChanged();
+		else { Tile::leaves->setFancy(options.fancyGraphics); Tile::leaves_carried->setFancy(options.fancyGraphics); }
 	}
 #endif
 	if(netCallback != NULL && option == &Options::Option::SERVER_VISIBLE) {

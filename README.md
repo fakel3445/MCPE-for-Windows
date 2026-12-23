@@ -1,8 +1,21 @@
+<<<<<<< Updated upstream
 # MCPE для Windows и MacOS 10.4-10.15
+=======
+# MCPE для Windows и macOS 10.4-10.15
+>>>>>>> Stashed changes
 ## Как собрать ?
+### Windows
  - Установите Microsoft Visual Studio 2012
  - Откройте проект и настройте конфигурацию сборки
+<<<<<<< Updated upstream
  - Соберите проект, файл MinecraftWin32.exe или Minecraft.app будет находится в projects/win32/Release (для mac путь другой) (или DebugDEMO или Debug )
+=======
+ - Соберите проект, файл MinecraftWin32.exe будет находится в projects/win32/Release (или DebugDEMO или Debug )
+ ### macOS
+ - Установите xCode 2.5 - 3.2.6
+ - Откройте проект и нажите кнопку сборки
+ - Заберите готовый Minecraft.app
+>>>>>>> Stashed changes
 
 ## Проблемы с запуском
 ### Ошибка и за не найденной библиотеки
@@ -22,6 +35,7 @@
  - E - Инвентарь
  - F2 - Скриншот
  - F3 - Координаты и отладочная информация
+ - F5 - Сменить перспективу
  - F7 - Изометрический скриншот
  ## Команды
  - /gamemode <0/1>
@@ -38,3 +52,4 @@
  - /difficulty <peaceful/easy/normal/hard>
  - /we
  - /help
+ - /old_nether

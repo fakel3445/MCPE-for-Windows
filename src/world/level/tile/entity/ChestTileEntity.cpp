@@ -14,7 +14,7 @@ ChestTileEntity::ChestTileEntity()
 	hasCheckedNeighbors(false),
 	n(NULL), s(NULL), w(NULL), e(NULL)
 {
-	//rendererId = TR_CHEST_RENDERER;
+	rendererId = TR_CHEST_RENDERER;
 }
 
 int ChestTileEntity::getContainerSize() const
@@ -144,26 +144,25 @@ void ChestTileEntity::checkNeighbors()
 	e = NULL;
 	w = NULL;
 	s = NULL;
+	if (!level) return;
 
-	//        if (getTile() != NULL) {
-	if (level->getTile(x - 1, y, z) == Tile::chest->id) {
-		w = (ChestTileEntity*) level->getTileEntity(x - 1, y, z);
-	}
-	if (level->getTile(x + 1, y, z) == Tile::chest->id) {
-		e = (ChestTileEntity*) level->getTileEntity(x + 1, y, z);
-	}
-	if (level->getTile(x, y, z - 1) == Tile::chest->id) {
-		n = (ChestTileEntity*) level->getTileEntity(x, y, z - 1);
-	}
-	if (level->getTile(x, y, z + 1) == Tile::chest->id) {
-		s = (ChestTileEntity*) level->getTileEntity(x, y, z + 1);
+	// the other half of a large chest: the next chest with the same direction, sideways to where it looks
+	int dx = 0, dz = 0;
+	if (ChestTile::getPartner(level, x, y, z, dx, dz)) {
+		TileEntity* o = level->getTileEntity(x + dx, y, z + dz);
+		if (TileEntity::isType(o, TileEntityType::Chest) && o != this && !o->isRemoved()) {
+			ChestTileEntity* p = (ChestTileEntity*) o;
+			if (dx < 0) w = p;
+			else if (dx > 0) e = p;
+			else if (dz < 0) n = p;
+			else s = p;
+		}
 	}
 
 	if (n != NULL) n->clearCache();
 	if (s != NULL) s->clearCache();
 	if (e != NULL) e->clearCache();
 	if (w != NULL) w->clearCache();
-	//        }
 }
 
 void ChestTileEntity::tick()
@@ -172,7 +171,9 @@ void ChestTileEntity::tick()
 	checkNeighbors();
 
 	if (++tickInterval >= 4 * SharedConstants::TicksPerSecond) {
-		level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
+		// now and then tell the guests how many players have the chest open (a guest may have missed the event)
+		if (!level->isClientSide && openCount > 0)
+			level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
 		tickInterval = 0;
 	}
 
@@ -223,18 +224,32 @@ void ChestTileEntity::triggerEvent( int b0, int b1 )
 void ChestTileEntity::startOpen()
 {
 	openCount++;
-	level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
+	if (level && !clientSideOnly) level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
 }
 
 void ChestTileEntity::stopOpen()
 {
-	openCount--;
-	level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
+	if (openCount > 0) openCount--;
+	if (level && !clientSideOnly) level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
 }
 
 void ChestTileEntity::setRemoved()
 {
-	clearCache();
-	checkNeighbors();
+	// the other half must look for its neighbour again (do not look at the level here: the block may be gone already)
+	if (n != NULL) n->clearCache();
+	if (s != NULL) s->clearCache();
+	if (e != NULL) e->clearCache();
+	if (w != NULL) w->clearCache();
+	n = e = w = s = NULL;
+	hasCheckedNeighbors = false;
+	if (level) {
+		// a neighbour that found us before we ever looked for it still points at us
+		static const int d[4][2] = { {-1, 0}, {1, 0}, {0, -1}, {0, 1} };
+		for (int i = 0; i < 4; ++i) {
+			if (level->getTile(x + d[i][0], y, z + d[i][1]) != Tile::chest->id) continue;
+			TileEntity* o = level->getTileEntity(x + d[i][0], y, z + d[i][1]);
+			if (TileEntity::isType(o, TileEntityType::Chest) && o != this) ((ChestTileEntity*) o)->clearCache();
+		}
+	}
 	super::setRemoved();
 }

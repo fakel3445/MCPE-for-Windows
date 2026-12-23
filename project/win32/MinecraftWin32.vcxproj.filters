@@ -257,6 +257,15 @@
     <ClCompile Include="..\..\src\world\level\tile\Tile.cpp">
       <Filter>Source Files\world\level\tile</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\world\level\levelgen\NetherLevelSource.cpp">
+      <Filter>Source Files\world\level\levelgen</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\world\level\tile\PortalTile.cpp">
+      <Filter>Source Files\world\level\tile</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\world\level\PortalForcer.cpp">
+      <Filter>Source Files\world\level</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\client\renderer\GameRenderer.cpp">
       <Filter>Source Files\client\renderer</Filter>
     </ClCompile>

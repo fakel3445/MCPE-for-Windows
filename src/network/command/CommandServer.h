@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	#include <WinSock2.h>
 #else
 	#include <sys/socket.h>

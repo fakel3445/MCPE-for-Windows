@@ -1,6 +1,9 @@
 
 #include "ServerSideNetworkHandler.h"
+#include <map>
+#include <utility>
 #include "../world/level/Level.h"
+#include "../world/level/dimension/Dimension.h"
 #include "../world/entity/player/Player.h"
 #include "../world/entity/player/Inventory.h"
 #include "../world/Container.h"
@@ -39,6 +42,8 @@ ServerSideNetworkHandler::~ServerSideNetworkHandler()
 
 	for (unsigned int i = 0; i < _pendingPlayers.size(); ++i)
 		delete _pendingPlayers[i];
+	for (unsigned int i = 0; i < _travellers.size(); ++i)
+		delete _travellers[i];
 }
 
 // tell one guest what the block really looks like on the host (used when the host
@@ -49,6 +54,37 @@ static void resyncBlock(RakNet::RakPeerInterface* peer, const RakNet::RakNetGUID
 	RakNet::BitStream bitStream;
 	packet.write(&bitStream);
 	peer->Send(&bitStream, HIGH_PRIORITY, RELIABLE_ORDERED, 0, to, false);
+}
+
+// What a guest holds in his hand, as the host knows it. The host keeps a mirror of the guest's
+// inventory (synced every few seconds); the selected slot of that mirror must always point at the
+// stack the guest really holds, otherwise attacks / eating / blocking use some random item.
+static std::map<int, std::pair<int, int> > g_guestHeld;
+
+static void linkGuestHeld(Player* player, int itemId, int aux) {
+	Inventory* inv = player->inventory;
+	const int first = Inventory::MAX_SELECTION_SIZE;
+	int size = inv->getContainerSize();
+	int found = -1;
+	if (itemId != 0) {
+		for (int i = first; i < size; ++i) {
+			ItemInstance* it = inv->getItem(i);
+			if (it && it->count > 0 && it->id == itemId && it->getAuxValue() == aux) { found = i; break; }
+		}
+		if (found < 0) {
+			// the guest's stack is not in the mirror yet: stand-in, replaced by the next inventory sync
+			ItemInstance newItem(itemId, 128, aux);
+			inv->replaceSlot(first, &newItem);
+			found = first;
+		}
+	} else {
+		for (int i = first; i < size; ++i) {
+			ItemInstance* it = inv->getItem(i);
+			if (!it || it->count <= 0) { found = i; break; }
+		}
+		if (found < 0) { inv->clearSlot(first); found = first; }
+	}
+	inv->moveToSelectedSlot(found, true);
 }
 
 void ServerSideNetworkHandler::tileChanged(int x, int y, int z)
@@ -175,6 +211,20 @@ void ServerSideNetworkHandler::onNewClient(const RakNet::RakNetGUID& clientGuid)
 
 void ServerSideNetworkHandler::onDisconnect(const RakNet::RakNetGUID& guid)
 {
+	// guests that are not in a level right now: on their way through a portal, or waiting for ReadyPacket
+	for (int i = (int)_travellers.size() - 1; i >= 0; --i) {
+		if (_travellers[i]->owner == guid) {
+			delete _travellers[i];
+			_travellers.erase(_travellers.begin() + i);
+		}
+	}
+	for (int i = (int)_pendingPlayers.size() - 1; i >= 0; --i) {
+		if (_pendingPlayers[i]->owner == guid) {
+			delete _pendingPlayers[i];
+			_pendingPlayers.erase(_pendingPlayers.begin() + i);
+		}
+	}
+
 	if (!level) return;
 	LOGI("onDisconnect\n");
 
@@ -192,6 +242,7 @@ void ServerSideNetworkHandler::onDisconnect(const RakNet::RakNetGUID& guid)
 			if (LevelStorage* st = level->getLevelStorage()) st->saveGuest(player->name, player);
 			//RemoveEntityPacket packet(player->entityId);
 			//raknetInstance->send(packet);
+			if (player != minecraft->player) static_cast<ServerPlayer*>(player)->releaseChest();
 			player->reallyRemoveIfPlayer = true;
 			level->removeEntity(player);
 			//level->removePlayer(player);
@@ -239,6 +290,10 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, LoginPac
 		newPlayer->guestRestored = st->loadGuest(newPlayer->name, newPlayer);
 	_pendingPlayers.push_back(newPlayer);
 
+	// the spawn point of the world means nothing in the Nether (it is somewhere in the rock): join the host
+	if (level->dimension->id != 0 && !newPlayer->guestRestored && minecraft->player)
+		newPlayer->setPos(minecraft->player->x, minecraft->player->y, minecraft->player->z);
+
 	// Reset the player so he doesn't spawn inside blocks
 	while (newPlayer->y > 0) {
 		newPlayer->setPos(newPlayer->x, newPlayer->y, newPlayer->z);
@@ -261,7 +316,8 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, LoginPac
             level->getLevelData()->getGeneratorVersion(),
             gameType,
             newPlayer->entityId,
-            newPlayer->x, newPlayer->y - newPlayer->heightOffset, newPlayer->z
+            newPlayer->x, newPlayer->y - newPlayer->heightOffset, newPlayer->z,
+            level->dimension->id
         ).write(&bitStream);
 
         rakPeer->Send(&bitStream, HIGH_PRIORITY, RELIABLE_ORDERED, 0, source, false);
@@ -387,6 +443,11 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, MovePlay
 	if (!level) return;
 
 	//LOGI("MovePlayerPacket\n");
+	// a guest may only move his own player, and only to a sane position (NaN / huge values freeze the game)
+	Player* sender = findPlayer(level, &source);
+	if (!sender || sender->entityId != packet->entityId) return;
+	if (!(packet->x > -1.0e5f && packet->x < 1.0e5f && packet->y > -1.0e5f && packet->y < 1.0e5f && packet->z > -1.0e5f && packet->z < 1.0e5f))
+		return;
 	if (Entity* entity = level->getEntity(packet->entityId))
 	{
 		entity->xd = entity->yd = entity->zd = 0;
@@ -458,6 +519,18 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, RequestC
 
 void ServerSideNetworkHandler::levelGenerated( Level* level )
 {
+	if (!level) {
+		// The host changes dimension: the old level is about to be deleted. Forget it, and let nobody
+		// connect until the new one is there (levelGenerated is called again with it).
+		if (this->level) {
+			this->level->removeListener(this);	// (from here on nothing is announced to the guests)
+			takeGuestsOut();
+		}
+		this->level = NULL;
+		allowIncomingConnections(false);
+		return;
+	}
+
 	this->level = level;
 	
 	if (minecraft->player) {
@@ -470,6 +543,82 @@ void ServerSideNetworkHandler::levelGenerated( Level* level )
 #else
 	allowIncomingConnections(true);
 #endif
+
+	sendGuestsAlong();
+}
+
+// The host walks through a portal: the guests come along. Their players leave the old level (which is about to be
+// deleted) but stay connected; sendGuestsAlong() puts them into the new level as soon as it is there.
+void ServerSideNetworkHandler::takeGuestsOut()
+{
+	if (!level) return;
+	saveGuests();	// where they stood in this dimension, and what they carried
+
+	// Guests who are still joining (they build the old level right now and cannot be sent anywhere before they are done)
+	// are let go; they can join again, and then get the new level.
+	for (unsigned int i = 0; i < _pendingPlayers.size(); ++i) {
+		rakPeer->CloseConnection(_pendingPlayers[i]->owner, true);
+		delete _pendingPlayers[i];
+	}
+	_pendingPlayers.clear();
+
+	PlayerList copy = level->players;
+	for (unsigned int i = 0; i < copy.size(); ++i) {
+		Player* p = copy[i];
+		if (p == minecraft->player) continue;
+		ServerPlayer* sp = static_cast<ServerPlayer*>(p);
+		// a chest or furnace of the old level may still be open
+		if (sp->containerMenu) sp->doCloseContainer(); else sp->releaseChest();
+		level->detachPlayer(p);
+		p->fishingHookId = 0;		// bobber and vehicle stay in the old level
+		p->ridingCart = false;
+		p->inPortal = false;
+		_travellers.push_back(p);
+		MessagePacket msg("The host went through a portal. Please wait...");
+		raknetInstance->send(p->owner, msg);
+	}
+}
+
+void ServerSideNetworkHandler::sendGuestsAlong()
+{
+	if (!level || _travellers.empty()) return;
+
+	// they arrive where the host stands (the portal)
+	float hx = 0, hy = 0, hz = 0;
+	if (minecraft->player) {
+		hx = minecraft->player->x;
+		hy = minecraft->player->y - minecraft->player->heightOffset;
+		hz = minecraft->player->z;
+	} else {
+		Pos sp = level->getSharedSpawnPos();
+		hx = sp.x + 0.5f; hy = (float)sp.y + 1.0f; hz = sp.z + 0.5f;
+	}
+
+	const int gameType = minecraft->isCreativeMode() ? GameType::Creative : GameType::Survival;
+	for (unsigned int i = 0; i < _travellers.size(); ++i) {
+		Player* p = _travellers[i];
+		p->setLevel(level);
+		p->dimension = level->dimension->id;
+		p->guestRestored = false;	// the guest keeps what he carries; the host's copy of it is only a mirror
+		p->moveTo(hx, hy, hz, p->yRot, p->xRot);
+		p->xd = p->yd = p->zd = 0;
+		p->fallDistance = 0;
+		p->portalTime = p->oPortalTime = 0;
+		p->portalCooldown = 10;
+		_pendingPlayers.push_back(p);
+
+		RakNet::BitStream bitStream;
+		StartGamePacket(
+			level->getSeed(),
+			level->getLevelData()->getGeneratorVersion(),
+			gameType,
+			p->entityId,
+			p->x, p->y - p->heightOffset, p->z,
+			level->dimension->id
+		).write(&bitStream);
+		rakPeer->Send(&bitStream, HIGH_PRIORITY, RELIABLE_ORDERED, 0, p->owner, false);
+	}
+	_travellers.clear();
 }
 
 void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, PlayerEquipmentPacket* packet)
@@ -480,23 +629,9 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, PlayerEq
 	if (!player) return;
 	if (rakPeer->GetMyGUID() == player->owner) return;
 
-	// override the player's inventory
-	//int slot = player->inventory->getSlot(packet->itemId, packet->itemAuxValue);
-	int slot = Inventory::MAX_SELECTION_SIZE;
-	if (slot >= 0) {
-		if (packet->itemId == 0) {
-			player->inventory->clearSlot(slot);
-		} else {
-			// @note: 128 is an ugly hack for depletable items.
-			// @todo: fix
-			ItemInstance newItem(packet->itemId, 128, packet->itemAuxValue);
-			player->inventory->replaceSlot(slot, &newItem);
-		}
-		player->inventory->moveToSelectedSlot(slot, true);
-		redistributePacket(packet, source);
-	} else {
-		LOGW("Warning: Remote player doesn't have his thing, Odd!\n");
-	}
+	g_guestHeld[player->entityId] = std::make_pair((int)packet->itemId, (int)packet->itemAuxValue);
+	linkGuestHeld(player, packet->itemId, packet->itemAuxValue);
+	redistributePacket(packet, source);
 }
 
 void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, PlayerArmorEquipmentPacket* packet) {
@@ -561,6 +696,8 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, AnimateP
 void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, UseItemPacket* packet)
 {
 	if (!level) return;
+	// face 255 = "use in the air"; everything else indexes the direction tables
+	if (packet->face != 255 && (packet->face < 0 || packet->face > 5)) return;
 	struct Resync {
 		RakNet::RakPeerInterface* peer; const RakNet::RakNetGUID& to; Level* level; UseItemPacket* p;
 		~Resync() {
@@ -581,8 +718,17 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, UseItemP
 		if (t == Tile::invisible_bedrock) return;
 		if (t && t->use(level, x, y, z, player)) return;
 		if (packet->item.isNull()) return;
+		if (!packet->item.getItem()) return;	// an item id that does not exist
 
 		ItemInstance* item = &packet->item;
+
+		// the guest's position here lags a little behind his own game: don't let
+		// him block himself from placing a block next to / under his feet
+		struct NoSelfBlock {
+			Entity* e; bool old;
+			NoSelfBlock(Entity* e): e(e), old(e->blocksBuilding) { e->blocksBuilding = false; }
+			~NoSelfBlock() { e->blocksBuilding = old; }
+		} noSelfBlock(player);
 
 		if(packet->face == 255) {
             // Special case: x,y,z means direction-of-action
@@ -627,6 +773,16 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, PlayerAc
 			player->blocking = false;
 			return;
 		}
+		else if(packet->action == PlayerActionPacket::RIDER_INPUT) {
+			// the host steers the guest's boat / pig with the guest's keys
+			float fwd = packet->x / 100.0f, strafe = packet->y / 100.0f;
+			if (fwd > 1) fwd = 1; if (fwd < -1) fwd = -1;
+			if (strafe > 1) strafe = 1; if (strafe < -1) strafe = -1;
+			player->setRemoteRiderInput(fwd, strafe,
+				(packet->z & PlayerActionPacket::RIDER_SNEAK) != 0,
+				(packet->z & PlayerActionPacket::RIDER_JUMP) != 0);
+			return;
+		}
 		else if(packet->action == PlayerActionPacket::STOP_SLEEPING) {
 			player->stopSleepInBed(true, true, true);
 		}
@@ -649,6 +805,9 @@ void ServerSideNetworkHandler::handle( const RakNet::RakNetGUID& source, SendInv
 	if (entity && entity->isPlayer()) {
 		Player* p = (Player*)entity;
 		p->inventory->replace(packet->items, packet->numItems);
+		// the sync overwrote the slot the "hand" pointed at: point it at the real stack again
+		std::map<int, std::pair<int, int> >::iterator held = g_guestHeld.find(p->entityId);
+		if (held != g_guestHeld.end() && p != minecraft->player) linkGuestHeld(p, held->second.first, held->second.second);
 		if ((packet->extra & SendInventoryPacket::ExtraDrop) != 0) {
 			p->inventory->dropAll(false);
             //@todo @armor : Drop armor
@@ -707,6 +866,7 @@ void ServerSideNetworkHandler::handle(const RakNet::RakNetGUID& source, Containe
 
 void ServerSideNetworkHandler::handle( const RakNet::RakNetGUID& source, SetHealthPacket* packet )
 {
+	if (!level) return;
 	for (unsigned int i = 0; i < level->players.size(); ++i) {
 		Player* p = level->players[i];
 		if (p->owner == source) {
@@ -740,7 +900,7 @@ void ServerSideNetworkHandler::handle( const RakNet::RakNetGUID& source, SignUpd
 void ServerSideNetworkHandler::allowIncomingConnections( bool doAllow )
 {
 	if (doAllow) {
-		raknetInstance->announceServer(minecraft->options.username);
+		raknetInstance->announceServer(minecraft->getAnnounceName());
 	} else {
 		raknetInstance->announceServer("");
 	}

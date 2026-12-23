@@ -1,6 +1,6 @@
 #include "SoundSystemWin.h"
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_MAC)
 
 #include "../../client/sound/Sound.h"
 #include <windows.h>

@@ -113,7 +113,7 @@ public:
 		return false;
 	}
 	virtual int getKeyFromKeyCode(int keyCode, int metaState, int deviceId) {return 0;}
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     virtual bool isSuperFast() = 0;
 #endif
 

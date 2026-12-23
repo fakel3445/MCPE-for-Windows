@@ -15,7 +15,7 @@ namespace Common {
 namespace SharedConstants
 {
 	// 0.5.0 uses NPv8
-	// 0.6.0 uses NPv9
+	// 0.6.0 uses NPv9 (0.7.0 too)
     const int NetworkProtocolVersion = 9;
 	const int NetworkProtocolLowestSupportedVersion = 9;
 	const int GameProtocolVersion = 1;

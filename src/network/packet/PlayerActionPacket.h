@@ -15,6 +15,11 @@ public:
 	static const int STOP_SLEEPING = 6;
 	static const int START_BLOCKING = 7;  // raised sword (guest -> host)
 	static const int STOP_BLOCKING = 8;
+	// guest -> host, every few ticks while the guest rides a boat / pig / minecart:
+	// x = forward * 100, y = strafe * 100, z = flags (RIDER_SNEAK | RIDER_JUMP)
+	static const int RIDER_INPUT = 9;
+	static const int RIDER_SNEAK = 1;
+	static const int RIDER_JUMP = 2;
 
 	PlayerActionPacket()
 	:	x(0),

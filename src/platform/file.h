@@ -3,7 +3,7 @@
 
 bool DeleteDirectory(const std::string&, bool noRecycleBin = true);
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
     #include <windows.h>
     #include <tchar.h>
     #include <shellapi.h>

@@ -4,112 +4,191 @@
 #include "StartMenuScreen.h"
 #include "DialogDefinitions.h"
 #include "../../Minecraft.h"
+#include "../../Achievements.h"
+#include <stdio.h>
 #include "../../../AppPlatform.h"
 #include "../../../platform/log.h"
+#include "../../../platform/input/Mouse.h"
 
+#include "../Font.h"
 #include "../components/OptionsPane.h"
-#include "../components/ImageButton.h"
 #include "../components/OptionsGroup.h"
 #include "../components/OptionsItem.h"
-#include "../components/GamespacePane.h"
 #include "../components/KeysPane.h"
 #include "../components/AboutPane.h"
-OptionsScreen::OptionsScreen()
-: btnClose(NULL),
-  bHeader(NULL),
-  selectedCategory(0) {
+
+namespace {
+
+// Button inside an options row that opens a sub page (key bindings, about)
+class ActionButton: public GuiElement
+{
+public:
+	static int clicked;
+	ActionButton(int w, int h, const std::string& caption, int code)
+	:	GuiElement(true, true, 0, 0, w, h), caption(caption), code(code) {}
+
+	virtual void render(Minecraft* minecraft, int xm, int ym) {
+		Ui072& ui = Ui072::g();
+		ui.button(x, y, width, height, false, true, pointInside(xm, ym));
+		ui.textCentered(minecraft, Ui072::fit(minecraft, caption, width - 4, 1.0f), x + width / 2, y + (height - 2) / 2, Ui072::TEXT, 1.0f);
+	}
+	virtual void mouseClicked(Minecraft* minecraft, int mx, int my, int buttonNum) {
+		if (buttonNum != MouseAction::ACTION_LEFT || !pointInside(mx, my)) return;
+		TextField::clearFocus();
+		clicked = code;
+	}
+private:
+	std::string caption;
+	int code;
+};
+int ActionButton::clicked = -1;
+
+const int PANE_KEYS = 4;
+const int PANE_ABOUT = 5;
+const int PANE_ACH = 6;    // the achievements map (tab 4); it is not one of optionPanes
+const int TAB_COUNT = 5;
+const int TAB_ACH = 4;
+
+bool isSubPage(int pane) { return pane == PANE_KEYS || pane == PANE_ABOUT; }
+int paneOfTab(int tab) { return tab == TAB_ACH ? PANE_ACH : tab; }
+
+int g_lastTab = 0; // kept when the screen is rebuilt (language change)
+
+} // namespace
+
+OptionsScreen::OptionsScreen(bool fromGame)
+:	bBack(1, "Back"),
+	bQuit(20, ""),
+	currentOptionPane(NULL),
+	currentPaneIndex(0),
+	selectedCategory(0),
+	fromGame(fromGame),
+	scrollY(0),
+	headerH(22), stripW(34), contentX(40), contentW(100)
+{
 }
 
 OptionsScreen::~OptionsScreen() {
-	if(btnClose != NULL) {
-		delete btnClose;
-		btnClose = NULL;
-	}
-	if(bHeader != NULL) {
-		delete bHeader,
-		bHeader = NULL;
-	}
-	for(std::vector<Touch::TButton*>::iterator it = categoryButtons.begin(); it != categoryButtons.end(); ++it) {
-		if(*it != NULL) {
-			delete *it;
-			*it = NULL;
-		}
-	}
-	for(std::vector<OptionsPane*>::iterator it = optionPanes.begin(); it != optionPanes.end(); ++it) {
-		if(*it != NULL) {
-			delete *it;
-			*it = NULL;
-		}
-	}
-	categoryButtons.clear();
+	for (size_t i = 0; i < tabs.size(); ++i) delete tabs[i];
+	for (size_t i = 0; i < optionPanes.size(); ++i) delete optionPanes[i];
 }
 
 void OptionsScreen::init() {
-	bHeader = new Touch::THeader(0, I18n::get("options.title"));
-	btnClose = new ImageButton(1, "");
-	ImageDef def;
-	def.name = "gui/touchgui.png";
-	def.width = 34;
-	def.height = 26;
-
-	def.setSrc(IntRectangle(150, 0, (int)def.width, (int)def.height));
-	btnClose->setImageDef(def, true);
-
-	categoryButtons.push_back(new Touch::TButton(2, I18n::get("options.group.general")));
-	categoryButtons.push_back(new Touch::TButton(3, I18n::get("options.group.game")));
-	categoryButtons.push_back(new Touch::TButton(4, I18n::get("options.group.controls")));
-	categoryButtons.push_back(new Touch::TButton(5, I18n::get("options.group.graphics")));
-	categoryButtons.push_back(new Touch::TButton(6, I18n::get("options.group.gamespace")));
-	categoryButtons.push_back(new Touch::TButton(7, I18n::get("options.group.keys")));
-	categoryButtons.push_back(new Touch::TButton(8, I18n::get("options.group.about")));
-	buttons.push_back(bHeader);
-	buttons.push_back(btnClose);
-	for(std::vector<Touch::TButton*>::iterator it = categoryButtons.begin(); it != categoryButtons.end(); ++it) {
-		buttons.push_back(*it);
-		tabButtons.push_back(*it);
+	ActionButton::clicked = -1;
+	const int icons[TAB_COUNT] = { Ui072::ICON_GAME, Ui072::ICON_CONTROLS, Ui072::ICON_GRAPHICS, Ui072::ICON_AUDIO, Ui072::ICON_TROPHY };
+	buttons.push_back(&bBack);
+	tabButtons.push_back(&bBack);
+	if (fromGame) {
+		bQuit.msg = I18n::get("pause.quitToTitle");
+		buttons.push_back(&bQuit);
+		tabButtons.push_back(&bQuit);
+	}
+	for (int i = 0; i < TAB_COUNT; ++i) {
+		Btn072* t = new Btn072(2 + i, "");
+		t->icon = icons[i];
+		tabs.push_back(t);
+		buttons.push_back(t);
+		tabButtons.push_back(t);
 	}
 	generateOptionScreens();
-
+	selectedCategory = g_lastTab < 0 || g_lastTab >= TAB_COUNT ? 0 : g_lastTab;
 }
+
 void OptionsScreen::setupPositions() {
-	int buttonHeight = btnClose->height;
-	// seven tabs: shrink them when the window is low
-	if (!categoryButtons.empty()) {
-		int fit = (height - btnClose->height) / (int)categoryButtons.size();
-		if (fit < buttonHeight) buttonHeight = fit < 14 ? 14 : fit;
+	const float k = Ui072::k(width);
+	headerH = (int)(22 * k);
+	stripW = (int)(34 * k);
+	bBack.x = 3; bBack.y = 3; bBack.width = (int)(33 * k); bBack.height = headerH - 6;
+	bQuit.width = (int)(92 * k); bQuit.height = headerH - 6;
+	bQuit.x = width - bQuit.width - 3; bQuit.y = 3;
+
+	int th = (int)(23 * k);
+	int stride = th + 3;
+	const int avail = height - headerH - 8;
+	if (stride * TAB_COUNT > avail) { stride = avail / TAB_COUNT; th = stride - 3; }
+	for (size_t i = 0; i < tabs.size(); ++i) {
+		tabs[i]->width = (int)(24 * k);
+		tabs[i]->height = th;
+		tabs[i]->x = (stripW - tabs[i]->width) / 2;
+		tabs[i]->y = headerH + 6 + (int)i * stride;
+		tabs[i]->iconScale = k > 1.1f ? 1.25f : 1.0f;
 	}
-	btnClose->x = width - btnClose->width;
-	btnClose->y = 0;
-	int offsetNum = 1;
-	for(std::vector<Touch::TButton*>::iterator it = categoryButtons.begin(); it != categoryButtons.end(); ++it) {
-		(*it)->x = 0;
-		(*it)->y = btnClose->height + (offsetNum - 1) * buttonHeight;
-		(*it)->height = buttonHeight;
-		(*it)->selected = false;
-		offsetNum++;
+	contentX = stripW + 8;
+	contentW = width - contentX - 4;
+	const bool shown = currentOptionPane != NULL || currentPaneIndex == PANE_ACH;
+	showPane(shown ? currentPaneIndex : paneOfTab(selectedCategory));
+}
+
+void OptionsScreen::layoutPane() {
+	if (!currentOptionPane) return;
+	currentOptionPane->x = contentX;
+	currentOptionPane->y = headerH + 6 - scrollY;
+	currentOptionPane->width = contentW;
+	currentOptionPane->setupPositions();
+}
+
+int OptionsScreen::contentHeight() {
+	if (!currentOptionPane) return 0;
+	return currentOptionPane->height - currentOptionPane->y;
+}
+
+void OptionsScreen::showPane(int paneIndex) {
+	TextField::clearFocus();
+	if (paneIndex == PANE_ACH) {
+		// the map draws and scrolls itself
+		currentPaneIndex = PANE_ACH;
+		currentOptionPane = NULL;
+		scrollY = 0;
+		for (size_t i = 0; i < tabs.size(); ++i)
+			tabs[i]->toggled = ((int)i == selectedCategory);
+		return;
 	}
-	bHeader->x = 0;
-	bHeader->y = 0;
-	bHeader->width = width - btnClose->width;
-	bHeader->height = btnClose->height;
-	for(std::vector<OptionsPane*>::iterator it = optionPanes.begin(); it != optionPanes.end(); ++it) {
-		if(categoryButtons.size() > 0 && categoryButtons[0] != NULL) {
-			(*it)->x = categoryButtons[0]->width;
-			(*it)->y = bHeader->height;
-			(*it)->width = width - categoryButtons[0]->width;
-			(*it)->setupPositions();
-		}
-	}
-	selectCategory(0);
+	if (paneIndex < 0 || paneIndex >= (int)optionPanes.size()) return;
+	currentPaneIndex = paneIndex;
+	currentOptionPane = optionPanes[paneIndex];
+	scrollY = 0;
+	layoutPane();
+	for (size_t i = 0; i < tabs.size(); ++i)
+		tabs[i]->toggled = ((int)i == selectedCategory);
+}
+
+void OptionsScreen::selectCategory( int index ) {
+	selectedCategory = index;
+	g_lastTab = index;
+	showPane(paneOfTab(index));
 }
 
 void OptionsScreen::render( int xm, int ym, float a ) {
-	renderBackground();
-	super::render(xm, ym, a);
-	int xmm = xm * width / minecraft->width;
-	int ymm = ym * height / minecraft->height - 1;
-	if(currentOptionPane != NULL)
+	Ui072& ui = Ui072::g();
+	renderDirtBackground(0);
+
+	// strip with the tabs
+	fill(0, headerH, stripW, height, Ui072::FACE);
+	fill(stripW - 2, headerH, stripW, height, 0xff5f5451);
+	fill(0, headerH, 2, height, Ui072::LIGHT);
+
+	int xmm, ymm;
+	ui072Mouse(xm, ym, xmm, ymm);
+	if (currentOptionPane != NULL) {
+		ui.clip(minecraft, contentX - 2, headerH + 2, width - contentX + 2, height - headerH - 2);
 		currentOptionPane->render(minecraft, xmm, ymm);
+		ui.clipOff();
+	} else if (currentPaneIndex == PANE_ACH) {
+		achMap.render(minecraft, stripW, headerH, width - stripW, height - headerH, xmm, ymm);
+	}
+
+	ui.header(width, headerH);
+	std::string title = I18n::get("options.title");
+	if (currentPaneIndex == PANE_KEYS) title = "Key bindings";
+	if (currentPaneIndex == PANE_ABOUT) title = "About";
+	if (currentPaneIndex == PANE_ACH) {
+		char head[96];
+		sprintf(head, "%s  %d/%d", I18n::get("ach.title").c_str(), Achievements::count(), (int)Achievements::COUNT);
+		title = head;
+	}
+	ui.textCentered(minecraft, title, width / 2, headerH / 2, Ui072::TEXT);
+
+	super::render(xm, ym, a);
 }
 
 void OptionsScreen::removed()
@@ -129,6 +208,16 @@ void OptionsScreen::commitNickname()
 	minecraft->options.save();
 }
 
+void OptionsScreen::close()
+{
+	commitNickname();
+	minecraft->reloadOptions();
+	if (fromGame && minecraft->level)
+		minecraft->screenChooser.setScreen(SCREEN_PAUSE);
+	else
+		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
+}
+
 void OptionsScreen::keyPressed( int eventKey )
 {
 	// While typing in a text field, keys must not trigger anything else
@@ -146,59 +235,52 @@ void OptionsScreen::keyboardNewChar( char inputChar )
 	if (TextField::getFocused() != NULL)
 		TextField::getFocused()->charTyped(inputChar);
 }
-void OptionsScreen::buttonClicked( Button* button ) {
-	if(button == btnClose) {
-		commitNickname();
-		minecraft->reloadOptions();
-		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
-	} else if(button->id > 1 && button->id < 9) {
-		// This is a category button
-		int categoryButton = button->id - categoryButtons[0]->id;
-		selectCategory(categoryButton);
-	}
+
+bool OptionsScreen::handleBackEvent( bool isDown )
+{
+	if (isDown) return true;
+	if (isSubPage(currentPaneIndex)) { showPane(paneOfTab(selectedCategory)); return true; }
+	close();
+	return true;
 }
 
-void OptionsScreen::selectCategory( int index ) {
-	TextField::clearFocus(); // the field might be on the pane we are leaving
-	int currentIndex = 0;
-	for(std::vector<Touch::TButton*>::iterator it = categoryButtons.begin(); it != categoryButtons.end(); ++it) {
-		if(index == currentIndex) {
-			(*it)->selected = true;
-		} else {
-			(*it)->selected = false;
-		}
-		currentIndex++;
+void OptionsScreen::buttonClicked( Button* button ) {
+	if (button == &bQuit) {
+		// from the settings straight to the main menu (the world is saved by leaveGame)
+		commitNickname();
+		minecraft->reloadOptions();
+		minecraft->leaveGame();
+		return;
 	}
-	if(index < (int)optionPanes.size())
-		currentOptionPane = optionPanes[index];
+	if (button == &bBack) {
+		if (isSubPage(currentPaneIndex)) showPane(paneOfTab(selectedCategory));
+		else close();
+		return;
+	}
+	for (size_t i = 0; i < tabs.size(); ++i)
+		if (button == tabs[i]) { selectCategory((int)i); return; }
 }
 
 void OptionsScreen::generateOptionScreens() {
-	optionPanes.push_back(new OptionsPane());
-	optionPanes.push_back(new OptionsPane());
-	optionPanes.push_back(new OptionsPane());
-	optionPanes.push_back(new OptionsPane());
-	optionPanes.push_back(new GamespacePane(minecraft)); // Gamespace pane
-	optionPanes.push_back(new KeysPane(minecraft));      // Keys pane
-	optionPanes.push_back(new AboutPane(minecraft));     // About pane
-	// General pane
-	optionPanes[0]->createOptionsGroup("options.group.general")
-		.addTextField("options.username", &minecraft->options.username, 16)
-		.addLanguageSelector("options.language.label")
-		.addOptionItem(&Options::Option::SENSITIVITY, minecraft)
-		.addOptionItem(&Options::Option::MUSIC, minecraft)
-		.addOptionItem(&Options::Option::SOUND, minecraft);
+	for (int i = 0; i < 4; ++i) optionPanes.push_back(new OptionsPane());
+	optionPanes.push_back(new KeysPane(minecraft));   // PANE_KEYS
+	optionPanes.push_back(new AboutPane(minecraft));  // PANE_ABOUT
 
-	// Game pane
-	optionPanes[1]->createOptionsGroup("options.group.game")
+	// Game
+	OptionsGroup& game = optionPanes[0]->createOptionsGroup("options.group.game");
+	game.addTextField("options.username", &minecraft->options.username, 16)
+		.addLanguageSelector("options.language.label")
 		.addOptionItem(&Options::Option::DIFFICULTY, minecraft)
 		.addOptionItem(&Options::Option::THIRD_PERSON, minecraft)
 		.addOptionItem(&Options::Option::HIDE_GUI, minecraft)
 		.addOptionItem(&Options::Option::WORLDEDIT, minecraft)
 		.addOptionItem(&Options::Option::SERVER_VISIBLE, minecraft);
+	game.addChild(new OptionsItem("About", new ActionButton(90, 16, "Open", PANE_ABOUT)));
+	game.setupPositions();
 
-	// Controls pane
-	optionPanes[2]->createOptionsGroup("options.group.controls")
+	// Controls
+	OptionsGroup& ctrl = optionPanes[1]->createOptionsGroup("options.group.controls");
+	ctrl.addOptionItem(&Options::Option::SENSITIVITY, minecraft)
 		.addOptionItem(&Options::Option::CROSSHAIR_MODE, minecraft)
 		.addOptionItem(&Options::Option::HIDE_JOYSTICK, minecraft)
 		.addOptionItem(&Options::Option::AUTO_JUMP, minecraft)
@@ -206,59 +288,58 @@ void OptionsScreen::generateOptionScreens() {
 		.addOptionItem(&Options::Option::LEFT_HANDED, minecraft)
 		.addOptionItem(&Options::Option::USE_TOUCH_JOYPAD, minecraft)
 		.addOptionItem(&Options::Option::DESTROY_VIBRATION, minecraft);
+	ctrl.addChild(new OptionsItem("Key bindings", new ActionButton(90, 16, "Open", PANE_KEYS)));
+	ctrl.setupPositions();
 
-	// Graphics pane
-	optionPanes[3]->createOptionsGroup("options.group.graphics")
+	// Graphics
+	optionPanes[2]->createOptionsGroup("options.group.graphics")
 		.addOptionItem(&Options::Option::RENDER_DISTANCE, minecraft)
 #ifdef WIN32
 		.addOptionItem(&Options::Option::GUI_SCALE, minecraft)
 #endif
 		.addOptionItem(&Options::Option::VIEW_BOBBING, minecraft)
 		.addOptionItem(&Options::Option::AMBIENT_OCCLUSION, minecraft)
+		.addOptionItem(&Options::Option::FANCY_GRAPHICS, minecraft)
+		.addOptionItem(&Options::Option::BEAUTIFUL_SKIES, minecraft)
+		.addOptionItem(&Options::Option::ANIMATED_WATER, minecraft)
+		.addOptionItem(&Options::Option::PANORAMA, minecraft)
 		.addOptionItem(&Options::Option::LIMIT_FRAMERATE, minecraft)
 #ifdef WIN32
 		.addOptionItem(&Options::Option::VSYNC, minecraft);
 #else
 		.addOptionItem(&Options::Option::PIXELS_PER_MILLIMETER, minecraft);
 #endif
-// 	int mojangGroup = optionPanes[0]->createOptionsGroup("Mojang");
-// 	static const int arr[] = {5,4,3,15};
-// 	std::vector<int> vec (arr, arr + sizeof(arr) / sizeof(arr[0]) );
-// 	optionPanes[0]->createStepSlider(minecraft, mojangGroup, "This works?", &Options::Option::DIFFICULTY, vec);
-// 
-// 	// Game Pane
-// 	int gameGroup = optionPanes[1]->createOptionsGroup("Game");
-// 	optionPanes[1]->createToggle(gameGroup, "Third person camera", &Options::Option::THIRD_PERSON);
-// 	optionPanes[1]->createToggle(gameGroup, "Server visible", &Options::Option::SERVER_VISIBLE);
-// 	
-// 	// Input Pane
-// 	int controlsGroup = optionPanes[2]->createOptionsGroup(I18n::get("options.group.controls"));
-// 	optionPanes[2]->createToggle(controlsGroup, "Invert X-axis", &Options::Option::INVERT_MOUSE);
-// 	optionPanes[2]->createToggle(controlsGroup, "Lefty", &Options::Option::LEFT_HANDED);
-// 	optionPanes[2]->createToggle(controlsGroup, "Use touch screen", &Options::Option::USE_TOUCHSCREEN);
-// 	optionPanes[2]->createToggle(controlsGroup, "Split touch controls", &Options::Option::USE_TOUCH_JOYPAD);
-// 	int feedBackGroup = optionPanes[2]->createOptionsGroup("Feedback");
-// 	optionPanes[2]->createToggle(feedBackGroup, "Vibrate on destroy", &Options::Option::DESTROY_VIBRATION);
-// 
-// 	int graphicsGroup = optionPanes[3]->createOptionsGroup(I18n::get("options.group.graphics"));
-// 	optionPanes[3]->createProgressSlider(minecraft, graphicsGroup, "Gui Scale", &Options::Option::PIXELS_PER_MILLIMETER, 3, 4);
-// 	optionPanes[3]->createToggle(graphicsGroup, "Fancy Graphics", &Options::Option::INVERT_MOUSE);
-// 	optionPanes[3]->createToggle(graphicsGroup, "Fancy Skies", &Options::Option::INVERT_MOUSE);
-// 	optionPanes[3]->createToggle(graphicsGroup, "Animated water", &Options::Option::INVERT_MOUSE);
-// 	int experimentalGraphicsGroup = optionPanes[3]->createOptionsGroup("Experimental graphics");
-// 	optionPanes[3]->createToggle(experimentalGraphicsGroup, "Soft shadows", &Options::Option::INVERT_MOUSE);
+
+	// Audio
+	optionPanes[3]->createOptionsGroup("options.group.audio")
+		.addOptionItem(&Options::Option::MUSIC, minecraft)
+		.addOptionItem(&Options::Option::SOUND, minecraft);
 }
 
 void OptionsScreen::mouseClicked( int x, int y, int buttonNum ) {
-	if(currentOptionPane != NULL)
+	if (currentOptionPane != NULL && y >= headerH && x >= stripW)
 		currentOptionPane->mouseClicked(minecraft, x, y, buttonNum);
+	else if (currentPaneIndex == PANE_ACH && buttonNum == MouseAction::ACTION_LEFT && y >= headerH && x >= stripW)
+		achMap.mouseClicked(x, y);
 	super::mouseClicked(x, y, buttonNum);
 }
 
 void OptionsScreen::mouseReleased( int x, int y, int buttonNum ) {
-	if(currentOptionPane != NULL)
+	if (currentOptionPane != NULL)
 		currentOptionPane->mouseReleased(minecraft, x, y, buttonNum);
+	achMap.mouseReleased();
 	super::mouseReleased(x, y, buttonNum);
+}
+
+void OptionsScreen::mouseWheel( int dy ) {
+	if (currentPaneIndex == PANE_ACH) { achMap.mouseWheel(dy); return; }
+	const int visible = height - headerH - 8;
+	int maxScroll = contentHeight() + scrollY - visible;
+	if (maxScroll < 0) maxScroll = 0;
+	scrollY -= dy * 12;
+	if (scrollY > maxScroll) scrollY = maxScroll;
+	if (scrollY < 0) scrollY = 0;
+	layoutPane();
 }
 
 void OptionsScreen::tick() {
@@ -266,8 +347,13 @@ void OptionsScreen::tick() {
 		// Language changed: rebuild the screen so every label is translated
 		LanguageButton::changed = false;
 		commitNickname();
-		minecraft->setScreen(new OptionsScreen());
+		minecraft->setScreen(new OptionsScreen(fromGame));
 		return;
+	}
+	if (ActionButton::clicked >= 0) {
+		const int code = ActionButton::clicked;
+		ActionButton::clicked = -1;
+		showPane(code);
 	}
 	if(currentOptionPane != NULL)
 		currentOptionPane->tick(minecraft);

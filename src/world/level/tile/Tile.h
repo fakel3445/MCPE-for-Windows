@@ -181,6 +181,8 @@ public:
     static Tile* sign;
     static Tile* door_wood;
     static Tile* ladder;
+    static Tile* goldenRail;
+    static Tile* detectorRail;
     static Tile* rail;
     static Tile* stairs_stone;
     static Tile* wallSign;

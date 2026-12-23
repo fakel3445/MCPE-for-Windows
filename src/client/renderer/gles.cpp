@@ -71,6 +71,8 @@ void glInit()
 		MessageBoxA(NULL, "Your video driver does not support OpenGL 1.5 (vertex buffers).\nUpdate the graphics driver.", "Minecraft", MB_ICONERROR);
 		ExitProcess(1);
 	}
+#elif defined(MCPE_WEB)
+	// nothing to load: Emscripten provides the whole API
 #elif !defined(OPENGL_ES)
 	GLenum err = glewInit();
 	printf("Err: %d\n", err);
@@ -78,7 +80,7 @@ void glInit()
 }
 
 void anGenBuffers(GLsizei n, GLuint* buffers) {
-#ifdef MCPE_DESKTOP_GL
+#if defined(MCPE_DESKTOP_GL) || defined(MCPE_WEB) || defined(MCPE_MAC)
 	glGenBuffers(n, buffers);
 #else
 	static GLuint k = 1;

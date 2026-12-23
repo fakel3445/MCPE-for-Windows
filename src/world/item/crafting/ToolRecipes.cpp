@@ -57,6 +57,80 @@ void ToolRecipes::addRecipes( Recipes* r )
 
 	        definition('#', Item::ironIngot));
 
+	r->addShapedRecipe( ItemInstance(Tile::lever, 1), //
+	        "X", //
+	        "#", //
+
+	        definition('X', Item::stick, '#', Tile::stoneBrick));
+
+	r->addShapedRecipe( ItemInstance(Tile::notGate_on, 1), //
+	        "X", //
+	        "#", //
+
+	        definition('#', Item::stick, 'X', Item::redStone));
+
+	r->addShapedRecipe( ItemInstance(Item::diode, 1), //
+	        "#X#", //
+	        "III", //
+
+	        definition('#', Tile::notGate_on, 'X', Item::redStone, 'I', Tile::rock));
+
+	r->addShapedRecipe( ItemInstance(Tile::button, 1), //
+	        "#", //
+
+	        definition('#', Tile::rock));
+
+	r->addShapedRecipe( ItemInstance(Tile::pressurePlate_stone, 1), //
+	        "##", //
+
+	        definition('#', Tile::rock));
+
+	r->addShapedRecipe( ItemInstance(Tile::pressurePlate_wood, 1), //
+	        "##", //
+
+	        definition('#', Tile::wood));
+
+	r->addShapedRecipe( ItemInstance(Tile::rail, 16), //
+	        "X X", //
+	        "X#X", //
+	        "X X", //
+
+	        definition('X', Item::ironIngot, '#', Item::stick));
+
+	// powered rail: 6 gold ingots + stick + redstone -> 6
+	r->addShapedRecipe( ItemInstance(Tile::goldenRail, 6), //
+	        "X X", //
+	        "X#X", //
+	        "XRX", //
+
+	        definition('X', Item::goldIngot, '#', Item::stick, 'R', Item::redStone));
+
+	// detector rail: 6 iron ingots + stone pressure plate + redstone -> 6
+	r->addShapedRecipe( ItemInstance(Tile::detectorRail, 6), //
+	        "X X", //
+	        "X#X", //
+	        "XRX", //
+
+	        definition('X', Item::ironIngot, '#', Tile::pressurePlate_stone, 'R', Item::redStone));
+
+	r->addShapedRecipe( ItemInstance(Item::minecart, 1), //
+	        "# #", //
+	        "###", //
+
+	        definition('#', Item::ironIngot));
+
+	r->addShapedRecipe( ItemInstance(Item::minecart_chest, 1), //
+	        "A", //
+	        "B", //
+
+	        definition('A', Tile::chest, 'B', Item::minecart));
+
+	r->addShapedRecipe( ItemInstance(Item::minecart_furnace, 1), //
+	        "A", //
+	        "B", //
+
+	        definition('A', Tile::furnace, 'B', Item::minecart));
+
 	r->addShapedRecipe( ItemInstance(Tile::mobSpawner), //
 	        "###", //
 	        "#X#", //
@@ -69,4 +143,12 @@ void ToolRecipes::addRecipes( Recipes* r )
 	        "# ", //
 
 	        definition('#', Item::ironIngot));
+
+	// fishing rod: 3 sticks + 2 string
+	r->addShapedRecipe( ItemInstance(Item::fishingRod, 1), //
+	        "  #", //
+	        " #X", //
+	        "# X", //
+
+	        definition('#', Item::stick, 'X', Item::string));
 }

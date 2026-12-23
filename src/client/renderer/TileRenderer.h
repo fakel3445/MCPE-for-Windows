@@ -22,6 +22,15 @@ public:
 
 	bool tesselateTorchInWorld(Tile* tt, int x, int y, int z);
     bool tesselateLadderInWorld(Tile* tt, int x, int y, int z);
+    bool tesselateFireInWorld(Tile* tt, int x, int y, int z);
+    bool tesselateRailInWorld(Tile* tt, int x, int y, int z);
+    bool tesselateDustInWorld(Tile* tt, int x, int y, int z);
+    bool tesselateLeverInWorld(Tile* tt, int x, int y, int z);
+    bool tesselateDiodeInWorld(Tile* tt, int x, int y, int z);
+    void tiltedStick(int tex, float x, float y, float z, float tx, float tz, float h, float halfW, float vTop);
+    // A real 3D rod (square cross-section 2*halfW) from (x,y,z) along the vector (dx,dy,dz); the sides use the strip
+    // u 7..9 (px) of the sprite 'tex' between its pixel rows vTopPx..vBotPx, the end cap its top 2x2 pixels.
+    void solidStick(int tex, float x, float y, float z, float dx, float dy, float dz, float halfW, float vTopPx, float vBotPx);
     bool tesselateCactusInWorld(Tile* tt, int x, int y, int z);
     bool tesselateCactusInWorld(Tile* tt, int x, int y, int z, float r, float g, float b);
 	bool tesselateCrossInWorld(Tile* tt, int x, int y, int z);
@@ -57,6 +66,8 @@ public:
 
     void renderTile(Tile* tile, int data);
 	void renderGuiTile(Tile* tile, int data);
+	// the spawner texture is a see-through cage: in the inventory / hand it needs a solid core to be seen at all
+	void renderSpawnerCore(Tile* tile);
 
     static bool canRender(int renderShape);
 private:

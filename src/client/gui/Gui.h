@@ -36,6 +36,11 @@ public:
 	RectangleArea getRectangleArea(int extendSide);
 	void getSlotPos(int slot, int& posX, int& posY);
 	int getNumSlots();
+	// The "..." (open inventory) button takes the last cell, and only exists
+	// while the on-screen joystick is in use
+	bool hasInventoryButton();
+	// Cells of the hotbar that hold items
+	int getNumItemSlots();
 
 	void handleClick(int button, int x, int y);
 	void handleKeyPressed( int key );

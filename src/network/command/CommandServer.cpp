@@ -3,7 +3,7 @@
 #include "../../world/level/Level.h"
 #include "../../world/entity/Entity.h"
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	#define SERR(x) (WSA ## x)
 #else
 	#define SERR(x) (x)
@@ -66,7 +66,7 @@ private:
 };
 
 static int getSocketError() {
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	return WSAGetLastError();
 #else
 	return errno;
@@ -121,7 +121,7 @@ void CommandServer::_close()
 {
 	if (inited) {
 		if (serverSocket > 0) {
-		#ifdef WIN32
+		#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 			closesocket(serverSocket);
 		#else
 			close(serverSocket);
@@ -649,7 +649,7 @@ bool setSocketBlocking(int socket, bool blocking) {
 		return false;
 	}
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB) && !defined(MCPE_MAC)
 	unsigned long mode = blocking ? 0 : 1;
 	return (ioctlsocket(socket, FIONBIO, &mode) == 0) ? true : false;
 #else

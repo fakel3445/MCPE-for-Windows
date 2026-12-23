@@ -23,6 +23,9 @@ public:
 
 	// Optional text shown in the middle of a step slider for the current step
 	void setLabels(const std::vector<std::string>& l) { stepLabels = l; }
+	// Width of the part with the line and the handle (the rest of the element shows the step's name)
+	int trackWidth() const { return stepLabels.empty() ? width : width - LABEL_ZONE; }
+	static const int LABEL_ZONE = 46;
 	
 private:
 	virtual void setOption(Minecraft* minecraft);

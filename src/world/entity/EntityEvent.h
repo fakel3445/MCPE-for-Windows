@@ -18,6 +18,10 @@ public:
     static const char USE_ITEM_COMPLETE = 9;
 
     static const char EAT_GRASS = 10;
+
+    // a player sits down on / gets off a boat, pig or minecart (host -> guests)
+    static const char RIDE_START = 11;
+    static const char RIDE_STOP = 12;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY__EntityEvent_H__*/

@@ -5,6 +5,7 @@
 #include "../../world/entity/Entity.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../world/level/Region.h"
+#include "../../world/level/Level.h"
 #include "../../world/level/chunk/LevelChunk.h"
 #include "../../util/Mth.h"
 //#include "../../platform/time.h"
@@ -147,6 +148,8 @@ void Chunk::rebuild()
 							renderNextLayer = true;
                             doRenderLayer[renderLayer] = true;
 						} else if (renderLayer == l) {
+							// chests are drawn as models by their tile entity: make sure it exists (empty chests are not saved)
+							if (tileId == Tile::chest->id && level) level->getTileEntity(x, y, z);
 							rendered |= tileRenderer.tesselateInWorld(tile, x, y, z);
 						}
 					}

@@ -5,6 +5,7 @@
 
 #include "TileEntityRenderer.h"
 #include "../../model/ChestModel.h"
+#include "../../model/LargeChestModel.h"
 
 class ChestTileEntity;
 
@@ -13,9 +14,11 @@ class ChestRenderer: public TileEntityRenderer
     /*@Override*/
     void render(TileEntity* chest, float x, float y, float z, float a);
 
+    void onGraphicsReset();
+
 private:
     ChestModel chestModel;
-    //LargeChestModel* largeChestModel;
+    LargeChestModel largeChestModel;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_RENDERER_TILEENTITY__ChestRenderer_H__*/

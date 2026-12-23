@@ -8,6 +8,8 @@
 #include <png.h>
 #include <cmath>
 #include <fstream>
+#include <vector>
+#include <direct.h>
 #include <sstream>
 
 static void png_funcReadFile(png_structp pngPtr, png_bytep data, png_size_t length) {
@@ -54,8 +56,40 @@ public:
 		return blob;
 	}
 
+    static void png_funcWriteFile(png_structp pngPtr, png_bytep data, png_size_t length) {
+        ((std::ostream*)png_get_io_ptr(pngPtr))->write((const char*)data, length);
+    }
+    static void png_funcFlushFile(png_structp pngPtr) {
+        ((std::ostream*)png_get_io_ptr(pngPtr))->flush();
+    }
+
+    // Reads the frame that was just rendered and writes it as a PNG (used by the camera).
     void saveScreenshot(const std::string& filename, int glWidth, int glHeight) {
-        //@todo
+        if (glWidth <= 0 || glHeight <= 0) return;
+        std::string::size_type slash = filename.find_last_of("/\\");
+        if (slash != std::string::npos) _mkdir(filename.substr(0, slash).c_str());
+
+        std::vector<unsigned char> pixels(glWidth * glHeight * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, glWidth, glHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+
+        std::ofstream out(filename.c_str(), std::ios::binary);
+        if (!out) return;
+        png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+        if (!png) return;
+        png_infop info = png_create_info_struct(png);
+        if (!info) { png_destroy_write_struct(&png, NULL); return; }
+        png_set_write_fn(png, (voidp)&out, png_funcWriteFile, png_funcFlushFile);
+        png_set_IHDR(png, info, glWidth, glHeight, 8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+        png_write_info(png, info);
+        // OpenGL gives the bottom row first
+        for (int y = glHeight - 1; y >= 0; --y) {
+            unsigned char* row = &pixels[y * glWidth * 4];
+            for (int x = 0; x < glWidth; ++x) row[x * 4 + 3] = 255;
+            png_write_row(png, row);
+        }
+        png_write_end(png, info);
+        png_destroy_write_struct(&png, &info);
     }
 
     __inline unsigned int rgbToBgr(unsigned int p) {

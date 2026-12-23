@@ -5,6 +5,7 @@
 
 #include "../components/InventoryPane.h"
 #include "../components/Button.h"
+#include "../../../world/level/tile/ChestTile.h"
 
 class Font;
 class CItem;
@@ -69,6 +70,7 @@ private:
 	Player* player;
 	ChestTileEntity* chest;
 	ChestTileEntity* chest2; // other half of a large chest (NULL for a single chest)
+	ChestOpenTicket openTicket; // which chest(s) this screen holds open (lid animation)
 
 	// the chest pane shows both halves one after another
 	int chestSize() const;

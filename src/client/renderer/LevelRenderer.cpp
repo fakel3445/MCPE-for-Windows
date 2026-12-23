@@ -6,6 +6,8 @@
 #include "TileRenderer.h"
 #include "../Minecraft.h"
 #include "../../util/Mth.h"
+#include "../../util/Random.h"
+#include <cmath>
 #include "../../world/entity/player/Player.h"
 #include "../../world/level/tile/LevelEvent.h"
 #include "../../world/level/tile/LeafTile.h"
@@ -21,6 +23,8 @@
 #include "../../util/PerfTimer.h"
 #include "Textures.h"
 #include "tileentity/TileEntityRenderDispatcher.h"
+#include "../../locale/I18n.h"
+#include <time.h>
 #include "../particle/BreakingItemParticle.h"
 
 #include "../../client/player/LocalPlayer.h"
@@ -79,6 +83,7 @@ LevelRenderer::LevelRenderer( Minecraft* mc)
 	numListsOrBuffers = maxChunksWidth * maxChunksWidth * maxChunksWidth * 3;
 	chunkLists = glGenLists(numListsOrBuffers);
 #endif
+	generateStars();
 }
 
 LevelRenderer::~LevelRenderer()
@@ -95,6 +100,50 @@ LevelRenderer::~LevelRenderer()
 #else
 	glDeleteLists(numListsOrBuffers, chunkLists);
 #endif
+}
+
+// The stars: 1500 small quads at random places of the sky sphere, each one turned to face the middle.
+void LevelRenderer::generateStars() {
+	starVertices.clear();
+	Random random(10842);
+	for (int i = 0; i < 1500; ++i) {
+		double x = random.nextFloat() * 2 - 1;
+		double y = random.nextFloat() * 2 - 1;
+		double z = random.nextFloat() * 2 - 1;
+		double ss = 0.25 + random.nextFloat() * 0.25;
+		double d = x * x + y * y + z * z;
+		if (d < 1 && d > 0.01) {
+			d = 1 / std::sqrt(d);
+			x *= d; y *= d; z *= d;
+			double xp = x * 100, yp = y * 100, zp = z * 100;
+
+			double yRot = std::atan2(x, z);
+			double ySin = std::sin(yRot), yCos = std::cos(yRot);
+			double xRot = std::atan2(std::sqrt(x * x + z * z), y);
+			double xSin = std::sin(xRot), xCos = std::cos(xRot);
+			double zRot = random.nextDouble() * Mth::PI * 2;
+			double zSin = std::sin(zRot), zCos = std::cos(zRot);
+
+			for (int c = 0; c < 4; ++c) {
+				double ___xo = 0;
+				double ___yo = ((c & 2) - 1) * ss;
+				double ___zo = (((c + 1) & 2) - 1) * ss;
+
+				double __yo = ___yo * zCos - ___zo * zSin;
+				double __zo = ___zo * zCos + ___yo * zSin;
+
+				double _yo = __yo * xSin + ___xo * xCos;
+				double _xo = ___xo * xSin - __yo * xCos;
+
+				double xo = _xo * ySin - __zo * yCos;
+				double zo = __zo * ySin + _xo * yCos;
+
+				starVertices.push_back((float)(xp + xo));
+				starVertices.push_back((float)(yp + _yo));
+				starVertices.push_back((float)(zp + zo));
+			}
+		}
+	}
 }
 
 void LevelRenderer::generateSky() {
@@ -1049,10 +1098,135 @@ void LevelRenderer::renderSky(float alpha) {
 	drawArrayVT(skyBuffer, skyVertexCount);
 #endif
     glEnable2(GL_TEXTURE_2D);
+
+	if (mc->options.beautifulSkies) renderSunriseGlow(alpha);
+
+	renderSunAndMoon(alpha);
+}
+
+// Sunrise and sunset: a glowing fan on the horizon, on the side of the sun (alpha fades out to the edge).
+void LevelRenderer::renderSunriseGlow(float alpha) {
+	float* c = level->dimension->getSunriseColor(level->getTimeOfDay(alpha), alpha);
+	if (!c) return;
+
+	Tesselator& t = Tesselator::instance;
+	glDisable2(GL_TEXTURE_2D);
+	glDisable2(GL_FOG);
+	glDisable2(GL_CULL_FACE);
+	glDisable2(GL_ALPHA_TEST);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glShadeModel2(GL_SMOOTH);
+
+	glPushMatrix2();
+	glRotatef2(90, 1, 0, 0);
+	glRotatef2(Mth::sin(level->getSunAngle(alpha)) < 0 ? 180.0f : 0.0f, 0, 0, 1);
+	glRotatef2(90, 0, 0, 1);
+
+	float r = c[0], g = c[1], b = c[2];
+	if (mc->options.anaglyph3d) {
+		float rr = (r * 30.0f + g * 59.0f + b * 11.0f) / 100.0f;
+		float gg = (r * 30.0f + g * 70.0f) / 100.0f;
+		float bb = (r * 30.0f + b * 70.0f) / 100.0f;
+		r = rr; g = gg; b = bb;
+	}
+
+	t.begin(GL_TRIANGLE_FAN);
+	t.color(r, g, b, c[3]);
+	t.vertex(0, 100, 0);
+	const int steps = 16;
+	t.color(r, g, b, 0.0f);
+	for (int i = 0; i <= steps; ++i) {
+		float a = i * Mth::PI * 2 / steps;
+		float sin = Mth::sin(a);
+		float cos = Mth::cos(a);
+		t.vertex(sin * 120, cos * 120, -cos * 40 * c[3]);
+	}
+	t.draw();
+
+	glPopMatrix2();
+	glShadeModel2(GL_FLAT);
+	glDisable(GL_BLEND);
+	glColor4f2(1, 1, 1, 1);
+	glEnable2(GL_CULL_FACE);
+	glEnable2(GL_FOG);
+	glEnable2(GL_TEXTURE_2D);
+}
+
+// The stars shine at night only; same turning as the sun and the moon. Called with additive blending.
+void LevelRenderer::renderStars(float alpha) {
+	float br = level->getStarBrightness(alpha);
+	if (br <= 0 || starVertices.empty()) return;
+
+	Tesselator& t = Tesselator::instance;
+	glDisable2(GL_TEXTURE_2D);
+	t.begin();
+	t.color(br, br, br, br);
+	for (unsigned int i = 0; i + 2 < starVertices.size(); i += 3)
+		t.vertex(starVertices[i], starVertices[i + 1], starVertices[i + 2]);
+	t.draw();
+	glEnable2(GL_TEXTURE_2D);
+}
+
+// The sun and the moon (with its 8 phases) are two quads on a sphere around the player. Both pictures have a black
+// background and are blended additively. Called from renderSky: the matrix holds only the camera rotation.
+void LevelRenderer::renderSunAndMoon(float alpha) {
+	Tesselator& t = Tesselator::instance;
+
+	glDisable2(GL_FOG);
+	glDisable2(GL_ALPHA_TEST);
+	glDisable2(GL_CULL_FACE);
+	glEnable2(GL_TEXTURE_2D);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+
+	glPushMatrix2();
+	glRotatef2(-90, 0, 1, 0);
+	glRotatef2(level->getTimeOfDay(alpha) * 360.0f, 1, 0, 0);
+
+	// sun
+	float ss = 30;
+	textures->loadAndBindTexture("environment/sun.png");
+	t.begin();
+	t.color(1.0f, 1.0f, 1.0f, 1.0f);
+	t.vertexUV(-ss, 100, -ss, 0, 0);
+	t.vertexUV( ss, 100, -ss, 1, 0);
+	t.vertexUV( ss, 100,  ss, 1, 1);
+	t.vertexUV(-ss, 100,  ss, 0, 1);
+	t.draw();
+
+	// moon: moon_phases.png is 4 x 2 pictures
+	ss = 20;
+	textures->loadAndBindTexture("environment/moon_phases.png");
+	int phase = level->getMoonPhase();
+	int col = phase % 4;
+	int row = (phase / 4) % 2;
+	float u0 = (col + 0) / 4.0f;
+	float v0 = (row + 0) / 2.0f;
+	float u1 = (col + 1) / 4.0f;
+	float v1 = (row + 1) / 2.0f;
+	t.begin();
+	t.color(1.0f, 1.0f, 1.0f, 1.0f);
+	t.vertexUV(-ss, -100,  ss, u1, v1);
+	t.vertexUV( ss, -100,  ss, u0, v1);
+	t.vertexUV( ss, -100, -ss, u0, v0);
+	t.vertexUV(-ss, -100, -ss, u1, v0);
+	t.draw();
+
+	if (mc->options.beautifulSkies) renderStars(alpha);
+
+	glPopMatrix2();
+
+	glDisable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glColor4f2(1, 1, 1, 1);
+	glEnable2(GL_CULL_FACE);
+	glEnable2(GL_FOG);
 }
 
 void LevelRenderer::renderClouds( float alpha ) {
 	//if (!mc->level->dimension->isNaturalDimension()) return;
+	if (mc->level->dimension->foggy) return;	// no clouds in the Nether
 	glEnable2(GL_TEXTURE_2D);
 	glDisable(GL_CULL_FACE);
 	float yOffs = (float) (mc->player->yOld + (mc->player->y - mc->player->yOld) * alpha);
@@ -1142,7 +1316,7 @@ void LevelRenderer::addParticle(const std::string& name, float x, float y, float
     else if (name == "explode") mc->particleEngine->add(new ExplodeParticle(level, x, y, z, xa, ya, za));
     else if (name == "flame") mc->particleEngine->add(new FlameParticle(level, x, y, z, xa, ya, za));
     else if (name == "lava") mc->particleEngine->add(new LavaParticle(level, x, y, z));
-    //else if (name == "splash") mc->particleEngine->add(new SplashParticle(level, x, y, z, xa, ya, za));
+    else if (name == "splash") mc->particleEngine->add(new SplashParticle(level, x, y, z, xa, ya, za));
 	else if (name == "largesmoke") mc->particleEngine->add(new SmokeParticle(level, x, y, z, xa, ya, za, 2.5f));
     else if (name == "reddust") mc->particleEngine->add(new RedDustParticle(level, x, y, z, xa, ya, za));
 	else if (name == "iconcrack") mc->particleEngine->add(new BreakingItemParticle(level, x, y, z, xa, ya, za, Item::items[data]));
@@ -1310,9 +1484,11 @@ void LevelRenderer::takePicture( TripodCamera* cam, Entity* entity )
 
 	// Save image
 	static char filename[256];
-	sprintf(filename, "%s/games/com.mojang/img_%.4d.jpg", mc->externalStoragePath.c_str(), getTimeMs());
+	static int photoCounter = 0;
+	sprintf(filename, "%s/games/com.mojang/photos/photo_%.10u_%.3d.png", mc->externalStoragePath.c_str(), (unsigned int)time(NULL), photoCounter++ % 1000);
 
 	mc->platform()->saveScreenshot(filename, mc->width, mc->height);
+	mc->gui.addMessage(I18n::get("camera.saved"));
 }
 
 void LevelRenderer::levelEvent(Player* player, int type, int x, int y, int z, int data) {

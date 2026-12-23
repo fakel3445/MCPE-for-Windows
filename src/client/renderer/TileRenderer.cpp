@@ -1,4 +1,5 @@
 #include "TileRenderer.h"
+#include "../../util/Mth.h"
 #include "../Minecraft.h"
 #include "Tesselator.h"
 
@@ -12,6 +13,8 @@
 #include "../../world/level/tile/BedTile.h"
 #include "../../world/level/tile/StemTile.h"
 #include "../../world/level/tile/StairTile.h"
+#include "../../world/level/tile/FireTile.h"
+#include "../../world/level/tile/RedstoneTiles.h"
 #include "../../world/Direction.h"
 #include "../../world/Facing.h"
 #include "tileentity/TileEntityRenderer.h"
@@ -141,6 +144,11 @@ bool TileRenderer::tesselateInWorld( Tile* tt, int x, int y, int z )
 	tt->updateShape(level, x, y, z);
 
 	if (shape == Tile::SHAPE_BLOCK) {
+		// chests are drawn by ChestRenderer as an animated 3D model (the cube is only used for the crack overlay
+		// and for the item in the inventory / hand)
+		if (fixedTexture < 0 && Tile::chest != NULL && tt->id == Tile::chest->id) {
+			return false;
+		}
 		return tesselateBlockInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_WATER) {
 		return tesselateWaterInWorld(tt, x, y, z);
@@ -154,28 +162,28 @@ bool TileRenderer::tesselateInWorld( Tile* tt, int x, int y, int z )
         return tesselateRowInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_TORCH) {
 		return tesselateTorchInWorld(tt, x, y, z);
-    //} else if (shape == Tile::SHAPE_FIRE) {
-    //    return tesselateFireInWorld(tt, x, y, z);
-    //} else if (shape == Tile::SHAPE_RED_DUST) {
-    //    return tesselateDustInWorld(tt, x, y, z);
+	} else if (shape == Tile::SHAPE_FIRE) {
+		return tesselateFireInWorld(tt, x, y, z);
+	} else if (shape == Tile::SHAPE_RED_DUST) {
+		return tesselateDustInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_LADDER) {
 		return tesselateLadderInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_DOOR) {
 		return tesselateDoorInWorld(tt, x, y, z);
-    //} else if (shape == Tile::SHAPE_RAIL) {
-    //    return tesselateRailInWorld(tt, x, y, z);
+	} else if (shape == Tile::SHAPE_RAIL) {
+		return tesselateRailInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_STAIRS) {
 		return tesselateStairsInWorld((StairTile*)tt, x, y, z);
     } else if (shape == Tile::SHAPE_FENCE) {
         return tesselateFenceInWorld((FenceTile*)tt, x, y, z);
 	} else if (shape == Tile::SHAPE_FENCE_GATE) {
 		return tesselateFenceGateInWorld((FenceGateTile*) tt, x, y, z);
-    //} else if (shape == Tile::SHAPE_LEVER) {
-    //    return tesselateLeverInWorld(tt, x, y, z);
+	} else if (shape == Tile::SHAPE_LEVER) {
+		return tesselateLeverInWorld(tt, x, y, z);
     //} else if (shape == Tile::SHAPE_BED) {
     //    return tesselateBedInWorld(tt, x, y, z);
-    //} else if (shape == Tile::SHAPE_DIODE) {
-    //    return tesselateDiodeInWorld(tt, x, y, z);
+	} else if (shape == Tile::SHAPE_DIODE) {
+		return tesselateDiodeInWorld(tt, x, y, z);
 	} else if (shape == Tile::SHAPE_IRON_FENCE) {
 		return tesselateThinFenceInWorld((ThinFenceTile*) tt, x, y, z);
 	} else if(shape == Tile::SHAPE_BED) {
@@ -190,6 +198,145 @@ void TileRenderer::tesselateInWorldNoCulling( Tile* tile, int x, int y, int z )
 	noCulling = true;
 	tesselateInWorld(tile, x, y, z);
 	noCulling = false;
+}
+
+// One flame sheet. The terrain is drawn with back face culling, so the sheet is written twice (once for every
+// side). q = four corners (x, y, z, u, v).
+static void addFireSheet(Tesselator& t, const float q[4][5])
+{
+	for (int i = 0; i < 4; ++i)
+		t.vertexUV(q[i][0], q[i][1], q[i][2], q[i][3], q[i][4]);
+	for (int i = 3; i >= 0; --i)
+		t.vertexUV(q[i][0], q[i][1], q[i][2], q[i][3], q[i][4]);
+}
+
+// A sheet between two vertical edges: the bottom edge runs from (xb0, zb0) to (xb1, zb1), the top edge from
+// (xt0, zt0) to (xt1, zt1). u0/u1 are the horizontal texture coordinates, v0 is the top of the picture.
+static void addFireWall(Tesselator& t,
+	float xb0, float zb0, float xb1, float zb1, float yb,
+	float xt0, float zt0, float xt1, float zt1, float yt,
+	float u0, float u1, float v0, float v1)
+{
+	const float q[4][5] = {
+		{ xt0, yt, zt0, u1, v0 },
+		{ xb0, yb, zb0, u1, v1 },
+		{ xb1, yb, zb1, u0, v1 },
+		{ xt1, yt, zt1, u0, v0 }
+	};
+	addFireSheet(t, q);
+}
+
+bool TileRenderer::tesselateFireInWorld( Tile* tt, int x, int y, int z )
+{
+	Tesselator& t = Tesselator::instance;
+
+	// two pictures of flames, the second one lies one row below the first one in terrain.png
+	int tex0 = tt->tex;
+	int tex1 = tt->tex + 16;
+	if (fixedTexture >= 0) tex0 = tex1 = fixedTexture;
+
+	float br = tt->getBrightness(level, x, y, z);
+	if (Tile::lightEmission[tt->id] > 0) br = 1.0f;
+	t.color(br, br, br);
+
+	float fx = (float)x;
+	float fy = (float)y;
+	float fz = (float)z;
+
+	float h = 1.4f;
+
+	bool standing = level->isSolidBlockingTile(x, y - 1, z) || Tile::fire->canBurn(level, x, y - 1, z);
+	if (standing) {
+		// flames rise from the block below: two crossed pairs of leaning sheets with the first picture and a
+		// second, wider pair with the other one
+		int xt = (tex0 & 0xf) << 4;
+		int yt = tex0 & 0xf0;
+		float u0 = (xt) / 256.0f;
+		float u1 = (xt + 15.99f) / 256.0f;
+		float v0 = (yt) / 256.0f;
+		float v1 = (yt + 15.99f) / 256.0f;
+
+		float c = 0.5f;
+		float lo = c - 0.2f, hi = c + 0.2f;			// foot of the inner sheets
+		float lo_ = c - 0.3f, hi_ = c + 0.3f;		// their tips
+
+		addFireWall(t, fx + hi, fz,      fx + hi, fz + 1, fy,  fx + lo_, fz,      fx + lo_, fz + 1, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx + lo, fz,      fx + lo, fz + 1, fy,  fx + hi_, fz,      fx + hi_, fz + 1, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx,      fz + lo, fx + 1,  fz + lo, fy, fx,       fz + hi_, fx + 1,  fz + hi_, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx,      fz + hi, fx + 1,  fz + hi, fy, fx,       fz + lo_, fx + 1,  fz + lo_, fy + h, u0, u1, v0, v1);
+
+		xt = (tex1 & 0xf) << 4;
+		yt = tex1 & 0xf0;
+		u0 = (xt) / 256.0f;
+		u1 = (xt + 15.99f) / 256.0f;
+		v0 = (yt) / 256.0f;
+		v1 = (yt + 15.99f) / 256.0f;
+
+		float e0 = c - 0.5f, e1 = c + 0.5f;			// foot of the outer sheets (block edges)
+		float e0_ = c - 0.4f, e1_ = c + 0.4f;		// their tips
+
+		addFireWall(t, fx + e0, fz,      fx + e0, fz + 1, fy,  fx + e0_, fz,      fx + e0_, fz + 1, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx + e1, fz,      fx + e1, fz + 1, fy,  fx + e1_, fz,      fx + e1_, fz + 1, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx,      fz + e0, fx + 1,  fz + e0, fy, fx,       fz + e0_, fx + 1,  fz + e0_, fy + h, u0, u1, v0, v1);
+		addFireWall(t, fx,      fz + e1, fx + 1,  fz + e1, fy, fx,       fz + e1_, fx + 1,  fz + e1_, fy + h, u0, u1, v0, v1);
+		return true;
+	}
+
+	// nothing to stand on: the fire clings to the sides (and the underside) of burning neighbours
+	int tex = (((x + y + z) & 1) == 1) ? tex1 : tex0;
+	int xt = (tex & 0xf) << 4;
+	int yt = tex & 0xf0;
+	float u0 = (xt) / 256.0f;
+	float u1 = (xt + 15.99f) / 256.0f;
+	float v0 = (yt) / 256.0f;
+	float v1 = (yt + 15.99f) / 256.0f;
+	if ((((x >> 1) + (y >> 1) + (z >> 1)) & 1) == 1) {
+		float tmp = u1; u1 = u0; u0 = tmp;
+	}
+
+	float r = 0.2f;			// how far the flames lean away from the wall
+	float yo = 1 / 16.0f;
+	bool any = false;
+
+	if (Tile::fire->canBurn(level, x - 1, y, z)) {
+		addFireWall(t, fx,     fz + 1, fx,     fz,     fy + yo,  fx + r, fz + 1, fx + r, fz,     fy + h + yo, u0, u1, v0, v1);
+		any = true;
+	}
+	if (Tile::fire->canBurn(level, x + 1, y, z)) {
+		addFireWall(t, fx + 1, fz,     fx + 1, fz + 1, fy + yo,  fx + 1 - r, fz, fx + 1 - r, fz + 1, fy + h + yo, u0, u1, v0, v1);
+		any = true;
+	}
+	if (Tile::fire->canBurn(level, x, y, z - 1)) {
+		addFireWall(t, fx,     fz,     fx + 1, fz,     fy + yo,  fx,     fz + r, fx + 1, fz + r,     fy + h + yo, u0, u1, v0, v1);
+		any = true;
+	}
+	if (Tile::fire->canBurn(level, x, y, z + 1)) {
+		addFireWall(t, fx + 1, fz + 1, fx,     fz + 1, fy + yo,  fx + 1, fz + 1 - r, fx, fz + 1 - r, fy + h + yo, u0, u1, v0, v1);
+		any = true;
+	}
+	if (Tile::fire->canBurn(level, x, y + 1, z)) {
+		// hangs from the ceiling like a slanted sheet
+		float yc = fy + 1.0f;
+		if (((x + y + z) & 1) == 0) {
+			const float q[4][5] = {
+				{ fx,     yc - r, fz,     u1, v0 },
+				{ fx + 1, yc,     fz,     u1, v1 },
+				{ fx + 1, yc,     fz + 1, u0, v1 },
+				{ fx,     yc - r, fz + 1, u0, v0 }
+			};
+			addFireSheet(t, q);
+		} else {
+			const float q[4][5] = {
+				{ fx,     yc - r, fz,     u1, v0 },
+				{ fx,     yc,     fz + 1, u1, v1 },
+				{ fx + 1, yc,     fz + 1, u0, v1 },
+				{ fx + 1, yc - r, fz,     u0, v0 }
+			};
+			addFireSheet(t, q);
+		}
+		any = true;
+	}
+	return any;
 }
 
 bool TileRenderer::tesselateTorchInWorld( Tile* tt, int x, int y, int z )
@@ -216,6 +363,300 @@ bool TileRenderer::tesselateTorchInWorld( Tile* tt, int x, int y, int z )
 	} else {
 		tesselateTorch(tt, (float)x, (float)y, (float)z, 0, 0);
 	}
+	return true;
+}
+
+void TileRenderer::tiltedStick(int tex, float x, float y, float z, float tx, float tz, float h, float w, float vTop)
+{
+	Tesselator& t = Tesselator::instance;
+	float u0 = ((tex & 0xf) << 4) / 256.0f;
+	float u1 = (((tex & 0xf) << 4) + 15.99f) / 256.0f;
+	float vb = ((tex & 0xf0) + 15.99f) / 256.0f;
+	float vt = ((tex & 0xf0) + 16.0f * vTop) / 256.0f;
+	// quad spanning x
+	float ax[4] = { x - w, x + w, x + tx + w, x + tx - w };
+	float ay[4] = { y, y, y + h, y + h };
+	float az[4] = { z, z, z + tz, z + tz };
+	float au[4] = { u0, u1, u1, u0 };
+	float av[4] = { vb, vb, vt, vt };
+	for (int i = 0; i < 4; ++i) t.vertexUV(ax[i], ay[i], az[i], au[i], av[i]);
+	for (int i = 3; i >= 0; --i) t.vertexUV(ax[i], ay[i], az[i], au[i], av[i]);
+	// quad spanning z
+	float bx[4] = { x, x, x + tx, x + tx };
+	float bz[4] = { z - w, z + w, z + tz + w, z + tz - w };
+	for (int i = 0; i < 4; ++i) t.vertexUV(bx[i], ay[i], bz[i], au[i], av[i]);
+	for (int i = 3; i >= 0; --i) t.vertexUV(bx[i], ay[i], bz[i], au[i], av[i]);
+}
+
+void TileRenderer::solidStick(int tex, float x, float y, float z, float dx, float dy, float dz, float halfW, float vTopPx, float vBotPx)
+{
+	Tesselator& t = Tesselator::instance;
+	const float tu = ((tex & 0xf) << 4) / 256.0f;
+	const float tv = (tex & 0xf0) / 256.0f;
+	const float ua = tu + 7 / 256.0f, ub = tu + 9 / 256.0f;       // the 2 pixel wide strip of the sprite
+	const float vt = tv + vTopPx / 256.0f, vb = tv + vBotPx / 256.0f;
+
+	// axis of the rod
+	float len = Mth::sqrt(dx * dx + dy * dy + dz * dz);
+	if (len < 1e-5f) return;
+	float ax = dx / len, ay = dy / len, az = dz / len;
+	// two directions perpendicular to the axis
+	float rx, ry, rz;
+	if (ay > 0.9f || ay < -0.9f) { rx = 1; ry = 0; rz = 0; }
+	else { rx = az; ry = 0; rz = -ax; } // axis x up, normalised below
+	float rl = Mth::sqrt(rx * rx + ry * ry + rz * rz);
+	rx /= rl; ry /= rl; rz /= rl;
+	float sx = ay * rz - az * ry, sy = az * rx - ax * rz, sz = ax * ry - ay * rx; // axis x r
+	rx *= halfW; ry *= halfW; rz *= halfW; sx *= halfW; sy *= halfW; sz *= halfW;
+
+	// corners of the bottom (b) and the top (e) rectangle, in the order ++ , -+ , -- , +-
+	const float cr[4] = { 1, -1, -1, 1 };
+	const float cs[4] = { 1, 1, -1, -1 };
+	float bx[4], by[4], bz[4], ex[4], ey[4], ez[4];
+	for (int i = 0; i < 4; ++i) {
+		bx[i] = x + rx * cr[i] + sx * cs[i];
+		by[i] = y + ry * cr[i] + sy * cs[i];
+		bz[i] = z + rz * cr[i] + sz * cs[i];
+		ex[i] = bx[i] + dx; ey[i] = by[i] + dy; ez[i] = bz[i] + dz;
+	}
+	for (int i = 0; i < 4; ++i) {
+		int j = (i + 1) & 3;
+		// one side face, drawn from both sides
+		t.vertexUV(bx[i], by[i], bz[i], ua, vb);
+		t.vertexUV(bx[j], by[j], bz[j], ub, vb);
+		t.vertexUV(ex[j], ey[j], ez[j], ub, vt);
+		t.vertexUV(ex[i], ey[i], ez[i], ua, vt);
+		t.vertexUV(ex[i], ey[i], ez[i], ua, vt);
+		t.vertexUV(ex[j], ey[j], ez[j], ub, vt);
+		t.vertexUV(bx[j], by[j], bz[j], ub, vb);
+		t.vertexUV(bx[i], by[i], bz[i], ua, vb);
+	}
+	// the end cap: the top 2x2 pixels of the sprite
+	const float cv0 = tv + vTopPx / 256.0f, cv1 = tv + (vTopPx + 2) / 256.0f;
+	t.vertexUV(ex[0], ey[0], ez[0], ua, cv0);
+	t.vertexUV(ex[1], ey[1], ez[1], ub, cv0);
+	t.vertexUV(ex[2], ey[2], ez[2], ub, cv1);
+	t.vertexUV(ex[3], ey[3], ez[3], ua, cv1);
+	t.vertexUV(ex[3], ey[3], ez[3], ua, cv1);
+	t.vertexUV(ex[2], ey[2], ez[2], ub, cv1);
+	t.vertexUV(ex[1], ey[1], ez[1], ub, cv0);
+	t.vertexUV(ex[0], ey[0], ez[0], ua, cv0);
+}
+
+bool TileRenderer::tesselateDustInWorld( Tile* tt, int x, int y, int z )
+{
+	Tesselator& t = Tesselator::instance;
+	RedStoneDustTile* d = (RedStoneDustTile*) tt;
+	int data = level->getData(x, y, z);
+	float br = tt->getBrightness(level, x, y, z);
+	float p = data / 15.0f;
+	float r = p * 0.6f + 0.4f;
+	if (data == 0) r = 0.3f;
+	float g = p * p * 0.7f - 0.5f;
+	float b = p * p * 0.6f - 0.7f;
+	if (g < 0) g = 0;
+	if (b < 0) b = 0;
+	t.color(br * r, br * g, br * b);
+
+	int c[4];
+	for (int i = 0; i < 4; ++i) c[i] = d->connection(level, x, y, z, i); // 0 = x-1, 1 = x+1, 2 = z-1, 3 = z+1
+	bool xw = c[0] || c[1], zw = c[2] || c[3];
+	int tex = 164;
+	bool rot = false;
+	if (xw && !zw) tex = 165;
+	else if (zw && !xw) { tex = 165; rot = true; }
+	if (fixedTexture >= 0) tex = fixedTexture;
+
+	float u0 = ((tex & 0xf) << 4) / 256.0f;
+	float u1 = (((tex & 0xf) << 4) + 15.99f) / 256.0f;
+	float v0 = (tex & 0xf0) / 256.0f;
+	float v1 = ((tex & 0xf0) + 15.99f) / 256.0f;
+	float yy = y + 1 / 64.0f;
+	float cu[4], cv[4];
+	if (!rot) { cu[0] = u0; cv[0] = v0; cu[1] = u0; cv[1] = v1; cu[2] = u1; cv[2] = v1; cu[3] = u1; cv[3] = v0; }
+	else      { cu[0] = u0; cv[0] = v1; cu[1] = u1; cv[1] = v1; cu[2] = u1; cv[2] = v0; cu[3] = u0; cv[3] = v0; }
+	float px[4] = { (float)x, (float)x, (float)x + 1, (float)x + 1 };
+	float pz[4] = { (float)z, (float)z + 1, (float)z + 1, (float)z };
+	for (int i = 0; i < 4; ++i) t.vertexUV(px[i], yy, pz[i], cu[i], cv[i]);
+	for (int i = 3; i >= 0; --i) t.vertexUV(px[i], yy, pz[i], cu[i], cv[i]);
+
+	// pieces climbing up a wall
+	float lu0 = (((165) & 0xf) << 4) / 256.0f;
+	float lu1 = ((((165) & 0xf) << 4) + 15.99f) / 256.0f;
+	float lv0 = ((165) & 0xf0) / 256.0f;
+	float lv1 = (((165) & 0xf0) + 15.99f) / 256.0f;
+	float e = 1 / 64.0f;
+	if (c[0] == 2) {
+		float wx[4] = { x + e, x + e, x + e, x + e }, wy[4] = { y + 1.0f, y + 0.0f, y + 0.0f, y + 1.0f }, wz[4] = { z + 1.0f, z + 1.0f, z + 0.0f, z + 0.0f };
+		float wu[4] = { lu1, lu0, lu0, lu1 }, wv[4] = { lv0, lv0, lv1, lv1 };
+		for (int i = 0; i < 4; ++i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+		for (int i = 3; i >= 0; --i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+	}
+	if (c[1] == 2) {
+		float wx[4] = { x + 1 - e, x + 1 - e, x + 1 - e, x + 1 - e }, wy[4] = { y + 0.0f, y + 1.0f, y + 1.0f, y + 0.0f }, wz[4] = { z + 1.0f, z + 1.0f, z + 0.0f, z + 0.0f };
+		float wu[4] = { lu0, lu1, lu1, lu0 }, wv[4] = { lv0, lv0, lv1, lv1 };
+		for (int i = 0; i < 4; ++i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+		for (int i = 3; i >= 0; --i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+	}
+	if (c[2] == 2) {
+		float wx[4] = { x + 1.0f, x + 1.0f, x + 0.0f, x + 0.0f }, wy[4] = { y + 0.0f, y + 1.0f, y + 1.0f, y + 0.0f }, wz[4] = { z + e, z + e, z + e, z + e };
+		float wu[4] = { lu0, lu1, lu1, lu0 }, wv[4] = { lv0, lv0, lv1, lv1 };
+		for (int i = 0; i < 4; ++i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+		for (int i = 3; i >= 0; --i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+	}
+	if (c[3] == 2) {
+		float wx[4] = { x + 1.0f, x + 1.0f, x + 0.0f, x + 0.0f }, wy[4] = { y + 1.0f, y + 0.0f, y + 0.0f, y + 1.0f }, wz[4] = { z + 1 - e, z + 1 - e, z + 1 - e, z + 1 - e };
+		float wu[4] = { lu1, lu0, lu0, lu1 }, wv[4] = { lv0, lv0, lv1, lv1 };
+		for (int i = 0; i < 4; ++i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+		for (int i = 3; i >= 0; --i) t.vertexUV(wx[i], wy[i], wz[i], wu[i], wv[i]);
+	}
+	return true;
+}
+
+bool TileRenderer::tesselateLeverInWorld( Tile* tt, int x, int y, int z )
+{
+	Tesselator& t = Tesselator::instance;
+	int data = level->getData(x, y, z);
+	int d = data & 7;
+	bool on = (data & 8) != 0;
+
+	// the little cobblestone base
+	int saved = fixedTexture;
+	fixedTexture = 16;
+	if (d == 1) tt->setShape(0, 0.3125f, 0.25f, 0.125f, 0.6875f, 0.75f);
+	else if (d == 2) tt->setShape(0.875f, 0.3125f, 0.25f, 1, 0.6875f, 0.75f);
+	else if (d == 3) tt->setShape(0.25f, 0.3125f, 0, 0.75f, 0.6875f, 0.125f);
+	else if (d == 4) tt->setShape(0.25f, 0.3125f, 0.875f, 0.75f, 0.6875f, 1);
+	else tt->setShape(0.3125f, 0, 0.25f, 0.6875f, 0.125f, 0.75f);
+	tesselateBlockInWorld(tt, x, y, z);
+	fixedTexture = saved;
+
+	float br = tt->getBrightness(level, x, y, z);
+	t.color(br, br, br);
+	int tex = tt->getTexture(0);
+	// the handle: a 2x2 pixel rod, 10 pixels long, turning around the middle of the base.
+	// On a wall it points up (on) or down (off) and away from the wall, on the floor it leans to one side.
+	const float len = 0.625f;
+	const float out = 0.45f, up = 0.45f;                       // direction components (normalised below)
+	const float k = len / Mth::sqrt(out * out + up * up);
+	const float hw = 1.0f / 16.0f;
+	if (d == 1) solidStick(tex, x + 0.125f, y + 0.5f, z + 0.5f, out * k, (on ? up : -up) * k, 0, hw, 6, 16);
+	else if (d == 2) solidStick(tex, x + 0.875f, y + 0.5f, z + 0.5f, -out * k, (on ? up : -up) * k, 0, hw, 6, 16);
+	else if (d == 3) solidStick(tex, x + 0.5f, y + 0.5f, z + 0.125f, 0, (on ? up : -up) * k, out * k, hw, 6, 16);
+	else if (d == 4) solidStick(tex, x + 0.5f, y + 0.5f, z + 0.875f, 0, (on ? up : -up) * k, -out * k, hw, 6, 16);
+	else solidStick(tex, x + 0.5f, y + 0.125f, z + 0.5f, (on ? out : -out) * k, up * k, 0, hw, 6, 16);
+	return true;
+}
+
+bool TileRenderer::tesselateDiodeInWorld( Tile* tt, int x, int y, int z )
+{
+	Tesselator& t = Tesselator::instance;
+	int data = level->getData(x, y, z);
+	int f = data & 3;
+	int delay = (data & 12) >> 2;
+	bool on = (tt->id == Tile::diode_on->id);
+
+	tt->setShape(0, 0, 0, 1, 2 / 16.0f, 1);
+	tesselateBlockInWorld(tt, x, y, z);
+
+	float br = tt->getBrightness(level, x, y, z);
+	if (Tile::lightEmission[tt->id] > 0) br = (br + 1.0f) * 0.5f;
+	t.color(br, br, br);
+
+	// top line, turned along x for east/west facing repeaters
+	if (f & 1) {
+		int tex = on ? 147 : 131;
+		float u0 = ((tex & 0xf) << 4) / 256.0f, u1 = (((tex & 0xf) << 4) + 15.99f) / 256.0f;
+		float v0 = (tex & 0xf0) / 256.0f, v1 = ((tex & 0xf0) + 15.99f) / 256.0f;
+		float yy = y + 2 / 16.0f + 0.002f;
+		float px[4] = { (float)x, (float)x, (float)x + 1, (float)x + 1 };
+		float pz[4] = { (float)z, (float)z + 1, (float)z + 1, (float)z };
+		float cu[4] = { u0, u1, u1, u0 }, cv[4] = { v1, v1, v0, v0 };
+		for (int i = 0; i < 4; ++i) t.vertexUV(px[i], yy, pz[i], cu[i], cv[i]);
+	}
+
+	// the two torches: one fixed at the output end, one that slides back with the delay
+	static const float SLIDE[4] = { 0.0625f, 0.125f, 0.1875f, 0.3125f };
+	float fx = 0, fz = 0; // unit vector towards the output
+	if (f == 0) fz = -1; else if (f == 1) fx = 1; else if (f == 2) fz = 1; else fx = -1;
+	int ttex = on ? 99 : 115;
+	float by = y + 2 / 16.0f;
+	float cx = x + 0.5f, cz = z + 0.5f;
+	// solid 2x2 pixel torches; the lower part sinks into the base
+	solidStick(ttex, cx + fx * 0.3125f, by - 0.0625f, cz + fz * 0.3125f, 0, 0.375f, 0, 1.0f / 16.0f, 6, 12);
+	solidStick(ttex, cx - fx * SLIDE[delay], by - 0.0625f, cz - fz * SLIDE[delay], 0, 0.375f, 0, 1.0f / 16.0f, 6, 12);
+	return true;
+}
+
+bool TileRenderer::tesselateRailInWorld( Tile* tt, int x, int y, int z )
+{
+	Tesselator& t = Tesselator::instance;
+	int data = level->getData(x, y, z) & 15;
+	int tex = tt->getTexture(0, data);
+	data &= 7;
+	if (fixedTexture >= 0) tex = fixedTexture;
+
+	float br = tt->getBrightness(level, x, y, z);
+	t.color(br, br, br);
+
+	float u0 = ((tex & 0xf) << 4) / 256.0f;
+	float u1 = (((tex & 0xf) << 4) + 15.99f) / 256.0f;
+	float v0 = (tex & 0xf0) / 256.0f;
+	float v1 = ((tex & 0xf0) + 15.99f) / 256.0f;
+
+	float r = 1 / 16.0f;
+	float x0 = x + 1.0f, x1 = x + 1.0f, x2 = x + 0.0f, x3 = x + 0.0f;
+	float z0 = z + 0.0f, z1 = z + 1.0f, z2 = z + 1.0f, z3 = z + 0.0f;
+	float y0 = y + r, y1 = y + r, y2 = y + r, y3 = y + r;
+
+	if (data == 1 || data == 2 || data == 3) {
+		x0 = x3 = x + 1.0f; x1 = x2 = x + 0.0f;
+		z0 = z1 = z + 1.0f; z2 = z3 = z + 0.0f;
+	} else if (data == 4 || data == 5) {
+		x0 = x3 = x + 0.0f; x1 = x2 = x + 1.0f;
+		z0 = z1 = z + 0.0f; z2 = z3 = z + 1.0f;
+	}
+
+	if (data == 2 || data == 4) { y0 += 1.0f; y3 += 1.0f; }
+	else if (data == 3 || data == 5) { y1 += 1.0f; y2 += 1.0f; }
+
+	if (data == 6) { x0 = x3 = x + 1.0f; z0 = z1 = z + 1.0f; x1 = x2 = x + 0.0f; z2 = z3 = z + 0.0f; /* handled below */ }
+
+	// plain rail texture orientation: the straight texture runs along z (data 0), rotated for the others.
+	float ax[4], ay[4], az[4], au[4], av[4];
+	// generic quad corners (counter-clockwise seen from above): (x,z) = (0,0),(0,1),(1,1),(1,0)
+	float cx[4] = { 0, 0, 1, 1 };
+	float cz[4] = { 0, 1, 1, 0 };
+	// uv of each corner for the 4 rotations
+	float cu[4] = { u0, u0, u1, u1 };
+	float cv[4] = { v0, v1, v1, v0 };
+	int rot = 0;
+	switch (data) {
+		case 0: case 4: case 5: rot = 0; break;
+		case 1: case 2: case 3: rot = 1; break;
+		case 6: rot = 0; break;
+		case 7: rot = 1; break;
+		case 8: rot = 2; break;
+		case 9: rot = 3; break;
+	}
+	for (int i = 0; i < 4; ++i) {
+		int k = (i + rot) & 3;
+		ax[i] = x + cx[i];
+		az[i] = z + cz[i];
+		au[i] = cu[k];
+		av[i] = cv[k];
+		float h = r;
+		if (data == 2) h += cx[i];            // rises toward +x
+		else if (data == 3) h += 1 - cx[i];
+		else if (data == 4) h += 1 - cz[i];   // rises toward -z
+		else if (data == 5) h += cz[i];
+		ay[i] = y + h;
+	}
+	(void) x0; (void) x1; (void) x2; (void) x3; (void) y0; (void) y1; (void) y2; (void) y3; (void) z0; (void) z1; (void) z2; (void) z3;
+
+	// top face, and the same quad flipped so it is visible from below as well
+	for (int i = 0; i < 4; ++i) t.vertexUV(ax[i], ay[i], az[i], au[i], av[i]);
+	for (int i = 3; i >= 0; --i) t.vertexUV(ax[i], ay[i], az[i], au[i], av[i]);
 	return true;
 }
 
@@ -2040,6 +2481,8 @@ void TileRenderer::renderTile( Tile* tile, int data )
 		tile->updateDefaultShape();
 		t.addOffset(-0.5f, -0.5f, -0.5f);
 		t.begin();
+		if (tile == Tile::mobSpawner) renderSpawnerCore(tile);
+		t.color(0xff, 0xff, 0xff);
 		renderFaceDown(tile, 0, 0, 0, tile->getTexture(0, data));
 		renderFaceUp(tile, 0, 0, 0, tile->getTexture(1, data));
 		renderNorth(tile, 0, 0, 0, tile->getTexture(2, data));
@@ -2153,6 +2596,27 @@ void TileRenderer::renderTile( Tile* tile, int data )
 
 }
 
+void TileRenderer::renderSpawnerCore( Tile* tile )
+{
+	// the dark inside of the cage (obsidian texture, tinted blue-grey and shaded like the faces of the normal
+	// GUI blocks): it makes the cage readable as a spawner without looking like a block of stone.
+	// The shape is put back afterwards.
+	Tesselator& t = Tesselator::instance;
+	const int tex = 37; // obsidian
+	const float a = 1 / 16.0f, b = 15 / 16.0f;
+	tile->setShape(a, a, a, b, b, b);
+	t.color(0xA0, 0xA8, 0xB4);
+	renderFaceUp(tile, 0, 0, 0, tex);
+	renderFaceDown(tile, 0, 0, 0, tex);
+	t.color(0x58, 0x5E, 0x66);
+	renderNorth(tile, 0, 0, 0, tex);
+	renderSouth(tile, 0, 0, 0, tex);
+	t.color(0x78, 0x80, 0x8A);
+	renderEast(tile, 0, 0, 0, tex);
+	renderWest(tile, 0, 0, 0, tex);
+	tile->setShape(0, 0, 0, 1, 1, 1);
+}
+
 bool TileRenderer::canRender( int renderShape )
 {
 	if (renderShape == Tile::SHAPE_BLOCK) return true;
@@ -2177,6 +2641,7 @@ void TileRenderer::renderGuiTile( Tile* tile, int data )
 
 		t.begin();
 		t.addOffset(-0.5f, -0.5f, -0.5f);
+		if (tile == Tile::mobSpawner) renderSpawnerCore(tile);
 		t.color(0xff, 0xff, 0xff);
 		renderFaceUp(tile, 0, 0, 0, tile->getTexture(1, data));
 		renderFaceDown(tile, 0, 0, 0, tile->getTexture(0, data));

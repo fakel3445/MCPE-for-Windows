@@ -14,7 +14,7 @@ bool HoeItem::useOn( ItemInstance* itemInstance, Player* player, Level* level, i
 	int targetType = level->getTile(x, y, z);
 	int above = level->getTile(x, y + 1, z);
 	
-	if (face != 0 && above == 0 && targetType == Tile::grass->id || targetType == Tile::dirt->id) {
+	if (face != 0 && above == 0 && (targetType == Tile::grass->id || targetType == Tile::dirt->id)) {
 		Tile* tile = Tile::farmland;
 		level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, tile->soundType->getStepSound(), (tile->soundType->getVolume() + 1) / 2, tile->soundType->getPitch() * 0.8f);
 		itemInstance->hurt(1/*, player*/);

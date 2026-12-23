@@ -3,7 +3,7 @@
 #include <string.h>
 
 OptionsFile::OptionsFile() {
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 	settingsPath = "./Documents/options.txt";
 #elif defined(ANDROID)
 	settingsPath = "options.txt";

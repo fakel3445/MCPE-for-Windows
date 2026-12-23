@@ -15,6 +15,7 @@
 #endif
 #include "../client/player/LocalPlayer.h"
 #include "../client/multiplayer/MultiPlayerLevel.h"
+#include "../world/level/dimension/NetherDimension.h"
 #include "../client/player/input/KeyboardInput.h"
 #include "../client/sound/SoundEngine.h"
 #include "../world/entity/MobFactory.h"
@@ -32,6 +33,8 @@
 #include "../client/player/RemotePlayer.h"
 #include "../world/level/tile/LevelEvent.h"
 #include "../world/entity/item/FallingTile.h"
+#include "../world/entity/item/Minecart.h"
+#include "../world/entity/projectile/FishingHook.h"
 
 static MultiPlayerLevel* mpcast(Level* l) { return (MultiPlayerLevel*) l; }
 
@@ -146,19 +149,46 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& source, StartGam
 	}
 #endif
 
+	// Already in a level: the host went through a portal and we follow. The player stays (with everything he
+	// carries), the old level goes, and the new one is built just like when joining.
+	LocalPlayer* travelling = NULL;
+	if (minecraft->level != NULL) {
+		travelling = minecraft->takePlayerOutOfLevel();
+		if (!travelling) {
+			LOGE("StartGamePacket while the level is not ready, ignored\n");
+			return;
+		}
+	}
+	this->level = NULL;
+	bufferedBlockUpdates.clear();
+
 	const std::string& levelId = LevelStorageSource::TempLevelId;
 	LevelStorageSource* storageSource = minecraft->getLevelSource();
 	storageSource->deleteLevel(levelId);
+	// the host says in which dimension we are (a packet without the field means the overworld)
+	Dimension* dimension = NULL;
+	if (packet->dimension == Dimension::NETHER) dimension = new NetherDimension();
 	//level = new Level(storageSource->selectLevel(levelId, true), "temp", packet->levelSeed, SharedConstants::StorageVersion);
 	MultiPlayerLevel* level = new MultiPlayerLevel(
 		storageSource->selectLevel(levelId, true),
 		"temp",
 		LevelSettings(packet->levelSeed, LevelSettings::validateGameType(packet->gameType)),
-		SharedConstants::StorageVersion);
+		SharedConstants::StorageVersion,
+		dimension);
 	level->isClientSide = true;
 
 	bool isCreative = (packet->gameType == GameType::Creative);
-	LocalPlayer* player = new LocalPlayer(minecraft, level, minecraft->user, level->dimension->id, isCreative);
+	LocalPlayer* player = travelling;
+	if (player) {
+		player->setLevel(level);
+		player->dimension = level->dimension->id;
+		player->inPortal = false;
+		player->portalTime = player->oPortalTime = 0;
+		player->portalCooldown = 10;
+		player->fallDistance = 0;
+	} else {
+		player = new LocalPlayer(minecraft, level, minecraft->user, level->dimension->id, isCreative);
+	}
 	player->owner = rakPeer->GetMyGUID();
 	player->entityId = packet->entityId;
 	player->moveTo(packet->x, packet->y, packet->z, player->yRot, player->xRot);
@@ -206,11 +236,27 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& source, AddEntit
             FallingTile* ft = (FallingTile*) e;
             ft->tile = data & 0xff;
             ft->data = data >> 16;
+			break;
+		}
+		case EntityTypes::IdMinecart: {
+			((Minecart*)e)->type = packet->data();
+			break;
 		}
 		case EntityTypes::IdArrow: {
 			Entity* owner = level->getEntity(packet->data());
 			if (owner && owner->isMob())
 				((Arrow*)e)->ownerId = owner->entityId;
+			break;
+		}
+		case EntityTypes::IdFishingHook: {
+			Entity* owner = level->getEntity(packet->data());
+			if (owner && owner->isPlayer()) {
+				((FishingHook*)e)->ownerId = owner->entityId;
+				// our own bobber: remember it, so that the next right click reels it in
+				// (and wears out the rod) here as well
+				if (minecraft && owner == minecraft->player)
+					((Player*)owner)->fishingHookId = e->entityId;
+			}
 			break;
 		}
 		default:
@@ -416,6 +462,7 @@ void ClientSideNetworkHandler::handle(const RakNet::RakNetGUID& source, UpdateBl
 		int y = packet->y;
 		int tileId = Tile::transformToValidBlockId(packet->blockId, x, y, z);
 		level->setTileAndData(x, y, z, tileId, packet->blockData);
+		gm_hostBlock(minecraft, x, y, z, tileId);
 	} else {
 		SBufferedBlockUpdate update;
 		update.blockId = packet->blockId;
@@ -652,9 +699,17 @@ void ClientSideNetworkHandler::arrangeRequestChunkOrder() {
 void ClientSideNetworkHandler::levelGenerated(Level* level)
 {
 	this->level = level;
+	if (!level) {
+		// the level is being replaced (the host went through a portal): nothing to ask for until the next one
+		bufferedBlockUpdates.clear();
+		return;
+	}
 	ReadyPacket packet(ReadyPacket::READY_CLIENTGENERATION);
 	raknetInstance->send(packet);
 
+	// every level asks for all of its chunks again
+	requestNextChunkPosition = 0;
+	requestNextChunkIndex = 0;
     arrangeRequestChunkOrder();
 	requestNextChunk();
 }

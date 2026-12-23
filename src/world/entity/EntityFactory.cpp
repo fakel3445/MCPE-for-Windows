@@ -8,6 +8,9 @@
 #include "projectile/Snowball.h"
 #include "Painting.h"
 #include "item/FallingTile.h"
+#include "item/Minecart.h"
+#include "projectile/FishingHook.h"
+#include "item/Boat.h"
 
 Entity* EntityFactory::CreateEntity( int typeId, Level* level )
 {
@@ -19,6 +22,9 @@ Entity* EntityFactory::CreateEntity( int typeId, Level* level )
         case EntityTypes::IdThrownEgg:  return new ThrownEgg(level);
         case EntityTypes::IdSnowball:   return new Snowball(level);
 		case EntityTypes::IdPainting:   return new Painting(level);
+		case EntityTypes::IdMinecart:   return new Minecart(level);
+		case EntityTypes::IdFishingHook:return new FishingHook(level);
+		case EntityTypes::IdBoat:       return new Boat(level);
 	}
 	return NULL;
 }

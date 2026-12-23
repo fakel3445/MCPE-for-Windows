@@ -16,13 +16,11 @@ int SheepRenderer::prepareArmor(Mob* mob, int layer, float a) {
 	Sheep* sheep = (Sheep*) mob;
 
 	if (layer == 0 && !sheep->isSheared()) {
-		bindTexture("mob/sheep_fur.png");
+		// the fur is the lower half of the sheep's own picture and already has the colour of the dye
+		bindTexture(sheep->getTexture());
 
 		float brightness = sheep->getBrightness(a);
-		int color = sheep->getColor();
-		glColor4f2(	brightness * Sheep::COLOR[color][0],
-					brightness * Sheep::COLOR[color][1],
-					brightness * Sheep::COLOR[color][2], 1);
+		glColor4f2(brightness, brightness, brightness, 1);
 		return 1;
 	}
 	return -1;

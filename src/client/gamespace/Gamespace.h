@@ -11,9 +11,9 @@ class Minecraft;
  * All network work runs in a background thread; the UI only polls the state.
  * Windows only - on other platforms every call does nothing.
  */
-// One world or screenshot, as seen on this PC and on the server
+// One world, screenshot or camera photo, as seen on this PC and on the server
 struct GsItem {
-	int kind;                 // 0 = world, 1 = screenshot, 2 = world of the web library (download only)
+	int kind;                 // 0 = world, 1 = screenshot, 2 = world of the web library (download only), 3 = camera photo (portfolio)
 	std::string id;           // world folder / screenshot file name
 	bool local, remote;       // exists on this PC / on the server
 	unsigned int lmtime, rmtime, size;
@@ -48,7 +48,7 @@ public:
 	void uploadAll(Minecraft* mc);
 	void downloadAll(Minecraft* mc);
 
-	// Screenshots take part in "sync / upload all / download all" when enabled
+	// Screenshots and camera photos take part in "sync / upload all / download all" when enabled
 	bool includeShots();
 	void setIncludeShots(bool on);
 

@@ -103,6 +103,22 @@ void Gui::render(float a, bool mouseFree, int xMouse, int yMouse) {
 		glEnable(GL_DEPTH_TEST);
 	}
 
+	// the purple haze while standing in a Nether portal
+	{
+		Player* pl = minecraft->player;
+		float pt = pl->oPortalTime + (pl->portalTime - pl->oPortalTime) * a;
+		if (pt > 0.001f) {
+			if (pt > 1) pt = 1;
+			glDisable(GL_DEPTH_TEST);
+			glDisable(GL_ALPHA_TEST);
+			glEnable(GL_BLEND);
+			int color = ((int) (180.0f * pt) << 24) | 0x5018a0;
+			fill(0, 0, screenWidth, screenHeight, color);
+			glEnable(GL_ALPHA_TEST);
+			glEnable(GL_DEPTH_TEST);
+		}
+	}
+
 	renderToolBar(a, ySlot, screenWidth);
 
 
@@ -161,6 +177,17 @@ int Gui::getNumSlots() {
 	return _numSlots;
 }
 
+bool Gui::hasInventoryButton() {
+	// A device without keyboard and mouse has no other way into the inventory
+	if (!minecraft->supportNonTouchScreen())
+		return true;
+	return minecraft->useTouchscreen() && !minecraft->options.hideJoystick;
+}
+
+int Gui::getNumItemSlots() {
+	return hasInventoryButton()? getNumSlots() - 1 : getNumSlots();
+}
+
 void Gui::flashSlot(int slotId) {
 	_flashSlotId = slotId;
 	_flashSlotStartTime = getTimeS();
@@ -193,7 +220,7 @@ void Gui::handleClick(int button, int x, int y) {
 	int slot = getSlotIdAt(x, y);
 	if (slot != -1)
 	{
-		if (slot == (getNumSlots()-1))
+		if (slot >= getNumItemSlots())
 		{
 			minecraft->screenChooser.setScreen(SCREEN_BLOCKSELECTION);
 		}
@@ -216,7 +243,7 @@ void Gui::handleKeyPressed(int key)
 	}
 	else if (key == 4)
 	{
-		if (minecraft->player->inventory->selected < (getNumSlots() - 2))
+		if (minecraft->player->inventory->selected < (getNumItemSlots() - 1))
 		{
 			minecraft->player->inventory->selected++;
 		}
@@ -235,6 +262,10 @@ void Gui::tick() {
 	for (unsigned int i = 0; i < guiMessages.size(); i++) {
 	    guiMessages.at(i).ticks++;
 	}
+
+	// The last cell may have just turned into the "..." button
+	if (minecraft->player && minecraft->player->inventory->selected >= getNumItemSlots())
+		minecraft->player->inventory->selected = getNumItemSlots() - 1;
 
     if (!minecraft->isCreativeMode())
         tickItemDrop();
@@ -417,7 +448,7 @@ void Gui::onConfigChanged( const Config& c ) {
 			}
 		}
 		_numSlots = num;
-#if defined(__APPLE__)
+#if (defined(__APPLE__) && !defined(MCPE_MAC))
 		_numSlots = Mth::Min(7, _numSlots);
 #endif
 	} else {
@@ -460,7 +491,7 @@ void Gui::tickItemDrop()
 	isCurrentlyActive = false;
 	if (Mouse::isButtonDown(MouseAction::ACTION_LEFT)) {
 		int slot = getSlotIdAt(Mouse::getX(), Mouse::getY());
-		if (slot >= 0 && slot < getNumSlots()-1) {
+		if (slot >= 0 && slot < getNumItemSlots()) {
 			if (slot != _currentDropSlot) {
 				_currentDropTicks = 0;
 				_currentDropSlot = slot;
@@ -608,11 +639,22 @@ void Gui::renderHearts() {
 		if (ip2 < h) blit(xo, yo, 16 + 4 * 9, 9 * 0, 9, 9);
 		else if (ip2 == h) blit(xo, yo, 16 + 5 * 9, 9 * 0, 9, 9);
 	}
+
+	// golden hearts of a golden apple: a second row under the red ones
+	const int extra = minecraft->player->getAbsorption();
+	for (int i = 0; i < (extra + 1) / 2; i++) {
+		int xo = xx + i * 8;
+		int yo = 12;
+		int ip2 = i + i + 1;
+		blit(xo, yo, 16 + 0 * 9, 9 * 0, 9, 9);
+		if (ip2 < extra) blit(xo, yo, 16 + 8 * 9, 9 * 0, 9, 9);
+		else if (ip2 == extra) blit(xo, yo, 16 + 9 * 9, 9 * 0, 9, 9);
+	}
 }
 
 void Gui::renderBubbles() {
 	if (minecraft->player->isUnderLiquid(Material::water)) {
-		int yo = 12;
+		int yo = minecraft->player->getAbsorption() > 0 ? 22 : 12; // below the golden hearts
 		int count = (int) std::ceil((minecraft->player->airSupply - 2) * 10.0f / Player::TOTAL_AIR_SUPPLY);
 		int extra = (int) std::ceil((minecraft->player->airSupply) * 10.0f / Player::TOTAL_AIR_SUPPLY) - count;
 		for (int i = 0; i < count + extra; i++) {
@@ -650,7 +692,7 @@ void Gui::renderDebugInfo() {
 	int dir = (int)Mth::floor(p->yRot * 4.0f / 360.0f + 0.5f) & 3;
 
 	char buf[512];
-	sprintf(buf, "Minecraft PE 0.6.2 (%d fps)\n"
+	sprintf(buf, "Minecraft PE 0.7.0 (%d fps)\n"
 				 "XYZ: %.3f / %.3f / %.3f\n"
 				 "Block: %d %d %d\n"
 				 "Chunk: %d %d (in %d %d)\n"
@@ -787,7 +829,7 @@ void Gui::renderToolBar( float a, int ySlot, const int screenWidth ) {
 	t.beginOverride();
 
 	float x = baseItemX;
-	for (int i = 0; i < getNumSlots()-1; i++) {
+	for (int i = 0; i < getNumItemSlots(); i++) {
 		renderSlot(i, (int)x, ySlot, a);
 		x += 20;
 	}
@@ -800,7 +842,8 @@ void Gui::renderToolBar( float a, int ySlot, const int screenWidth ) {
 	//renderSlotWatch.printEvery(100, "Render slots:");
 
 	//int x = screenWidth / 2 + getNumSlots() * 10 + (getNumSlots()-1) * 20 + 2;
-	blit(screenWidth / 2 + 10 * getNumSlots() - 20 + 4, ySlot + 6, 242, 252, 14, 4, 14, 4);
+	if (hasInventoryButton())
+		blit(screenWidth / 2 + 10 * getNumSlots() - 20 + 4, ySlot + 6, 242, 252, 14, 4, 14, 4);
 
 	minecraft->textures->loadAndBindTexture("gui/gui_blocks.png");
 	t.endOverrideAndDraw();
@@ -810,7 +853,7 @@ void Gui::renderToolBar( float a, int ySlot, const int screenWidth ) {
 	glDisable2(GL_TEXTURE_2D);
 	t.beginOverride();
 	x = baseItemX;
-	for (int i = 0; i < getNumSlots()-1; i++) {
+	for (int i = 0; i < getNumItemSlots(); i++) {
 		ItemRenderer::renderGuiItemDecorations(minecraft->player->inventory->getItem(i), x, (float)ySlot);
 		x += 20;
 	}
@@ -830,7 +873,7 @@ void Gui::renderToolBar( float a, int ySlot, const int screenWidth ) {
 	t.beginOverride();
 	if (minecraft->gameMode->isSurvivalType()) {
 		x = baseItemX;
-		for (int i = 0; i < getNumSlots()-1; i++) {
+		for (int i = 0; i < getNumItemSlots(); i++) {
 			ItemInstance* item = minecraft->player->inventory->getItem(i);
 			if (item && item->count >= 0)
 				renderSlotText(item, k*x, k*ySlot + 1, true, true);

@@ -38,6 +38,8 @@ public:
     virtual void renderBackground();
     virtual void renderBackground(int vo);
     virtual void renderDirtBackground(int vo);
+    bool renderPanorama(); // rotating cube of 6 pictures behind the menus + a little darkening; false if it could not be drawn
+    static bool drawPanoramaCube(Minecraft* mc); // just the cube (full screen), used by Ui072::background too
 	// query
 	virtual bool renderGameBehind();
 	virtual bool hasClippingArea(IntRectangle& out);

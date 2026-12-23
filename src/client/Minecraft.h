@@ -79,6 +79,8 @@ public:
 
 	bool isLookingForMultiplayer;
 	void locateMultiplayer();
+	// What a hosted game announces on the LAN: "<player name>|<world name>"
+	std::string getAnnounceName();
 	void cancelLocateMultiplayer();
 	// "host" or "host:port" (default port 19132). Used by the "connect by IP" field.
 	bool joinMultiplayerByAddress(const std::string& address);
@@ -88,6 +90,20 @@ public:
 	void respawnPlayer();
 	void resetPlayer(Player* player);
 	void doActuallyRespawnPlayer();
+
+	// ---- Nether (a test dimension) ----
+	// Portals take you to the Nether in a single player world that is kept on disk.
+	bool canEnableNether();		// a world that is kept on disk and is not somebody else's (LAN guest)
+	bool canChangeDimension();	// (friends who are connected come along through the portal)
+	// A LAN guest follows the host through a portal: the old level is deleted and the player (who keeps everything he carries) is
+	// handed back to be put into the new one (see ClientSideNetworkHandler). NULL: not possible right now.
+	LocalPlayer* takePlayerOutOfLevel();
+	// "/old_nether": the Nether Reactor can be crafted and lit in this world (remembered in the world folder)
+	bool isOldNetherEnabled() { return _oldNetherEnabled; }
+	void setOldNetherEnabled(bool enabled, bool remember = true);
+	// Asked for by the player standing in a portal (or by the respawn after dying in the Nether). Done at the start of the next update().
+	void requestDimensionChange(int dimensionId, bool respawn = false);
+	int getDimensionId();
 
 	void update();
 
@@ -112,6 +128,7 @@ public:
 	void onGraphicsReset();
 
 	bool isLevelGenerated();
+	bool generatingLevel() const { return isGeneratingLevel; }
 	int getLicenseId();
 
     void audioEngineOn();
@@ -123,7 +140,7 @@ public:
 	void optionUpdated(const Options::Option* option, bool value);
 	void optionUpdated(const Options::Option* option, float value);
 	void optionUpdated(const Options::Option* option, int value);
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     bool _isSuperFast;
     bool isSuperFast() { return _isSuperFast; }
 #endif
@@ -231,6 +248,23 @@ private:
 
 	PerfRenderer* _perfRenderer;
 	CommandServer* _commandServer;
+
+	// Dimensions: every dimension is a Level of its own. The overworld lives in <world>, the Nether in <world>/DIM-1.
+	// Changing dimension saves and deletes the old Level, creates the new one and carries the player over.
+	std::string _levelId;
+	std::string _levelName;
+	bool _oldNetherEnabled;
+	bool _hasPendingDimensionChange;
+	int _pendingDimension;
+	bool _pendingRespawn;
+	LocalPlayer* _transferPlayer;	// the player while the new level is generated (player == NULL then)
+	bool _transferRespawn;
+	int _transferFromDimension;
+	float _transferX, _transferY, _transferZ;
+	void _processDimensionChange();
+	void _placeTransferredPlayer();
+	void _writeDimensionMarkers();
+	std::string _worldPath();
 };
 
 #endif /*NET_MINECRAFT_CLIENT__Minecraft_H__*/

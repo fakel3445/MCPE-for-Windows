@@ -31,6 +31,7 @@ extern volatile int g_middleClick;
 #include "client/gamespace/Gamespace.h"
 #include "client/Stats.h"
 #include "client/Achievements.h"
+#include "client/gui/screens/PhotoAlbumScreen.h"
 
 static App* g_app = 0;
 static volatile bool g_running = true;
@@ -561,14 +562,7 @@ namespace memtrace {
 		fprintf(f, "\n");
 	}
 }
-void* operator new(size_t n) throw(std::bad_alloc) { void* p = malloc(n ? n : 1); if (!p) throw std::bad_alloc(); memtrace::add(p, _ReturnAddress(), n); return p; }
-void* operator new[](size_t n) throw(std::bad_alloc) { void* p = malloc(n ? n : 1); if (!p) throw std::bad_alloc(); memtrace::add(p, _ReturnAddress(), n); return p; }
-void* operator new(size_t n, const std::nothrow_t&) throw() { void* p = malloc(n ? n : 1); memtrace::add(p, _ReturnAddress(), n); return p; }
-void* operator new[](size_t n, const std::nothrow_t&) throw() { void* p = malloc(n ? n : 1); memtrace::add(p, _ReturnAddress(), n); return p; }
-void operator delete(void* p) throw() { memtrace::del(p); free(p); }
-void operator delete[](void* p) throw() { memtrace::del(p); free(p); }
-void operator delete(void* p, const std::nothrow_t&) throw() { memtrace::del(p); free(p); }
-void operator delete[](void* p, const std::nothrow_t&) throw() { memtrace::del(p); free(p); }
+// (operator new / delete are defined further down, after the heap checker)
 
 // ---- Diagnostics (crash.log / perf.log next to the exe) ----
 #include <time.h>
@@ -582,18 +576,270 @@ static unsigned g_workingSetMB() {
 	if (fn && fn(GetCurrentProcess(), &m, sizeof(m))) return (unsigned)(m.Pagefile / (1024 * 1024)); // private bytes
 	return 0;
 }
+// ---- crash report helpers (plain C on purpose: they run inside the exception filter) ----
+#include <dbghelp.h> // only for the type declarations; dbghelp.dll itself is loaded dynamically below
+#include "util/Crumb.h"
+typedef BOOL (WINAPI *PFN_SymInitialize)(HANDLE, PCSTR, BOOL);
+typedef DWORD (WINAPI *PFN_SymSetOptions)(DWORD);
+typedef BOOL (WINAPI *PFN_SymFromAddr)(HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO);
+typedef BOOL (WINAPI *PFN_SymGetLineFromAddr64)(HANDLE, DWORD64, PDWORD, PIMAGEHLP_LINE64);
+static PFN_SymFromAddr g_symFromAddr = NULL;
+static PFN_SymGetLineFromAddr64 g_symLine = NULL;
+static ULONG64 g_symBuf[(sizeof(SYMBOL_INFO) + 512) / 8 + 1];
+static DWORD g_mainThreadId = GetCurrentThreadId(); // static init runs on the main thread, before main()
+
+static void g_crashLoadSymbols(char* exeDir) {
+	static bool done = false;
+	if (done) return;
+	done = true;
+	HMODULE dh = LoadLibraryA("dbghelp.dll");
+	if (!dh) return;
+	PFN_SymInitialize init = (PFN_SymInitialize)GetProcAddress(dh, "SymInitialize");
+	PFN_SymSetOptions opt = (PFN_SymSetOptions)GetProcAddress(dh, "SymSetOptions");
+	g_symFromAddr = (PFN_SymFromAddr)GetProcAddress(dh, "SymFromAddr");
+	g_symLine = (PFN_SymGetLineFromAddr64)GetProcAddress(dh, "SymGetLineFromAddr64");
+	if (!init || !g_symFromAddr) { g_symFromAddr = NULL; return; }
+	if (opt) opt(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+	if (!init(GetCurrentProcess(), exeDir, TRUE)) g_symFromAddr = NULL;
+}
+
+// prints "  <label> 00ABCDEF (+0xOFFSET) function+0x1A  file.cpp:123"
+static void g_crashPrintAddr(FILE* f, const char* label, DWORD addr, char* exeBase) {
+	fprintf(f, "  %s %08X (+0x%X)", label, (unsigned)addr, (unsigned)((char*)addr - exeBase));
+	if (g_symFromAddr) {
+		SYMBOL_INFO* si = (SYMBOL_INFO*)g_symBuf;
+		memset(si, 0, sizeof(SYMBOL_INFO));
+		si->SizeOfStruct = sizeof(SYMBOL_INFO);
+		si->MaxNameLen = 500;
+		DWORD64 disp = 0;
+		if (g_symFromAddr(GetCurrentProcess(), (DWORD64)addr, &disp, si)) {
+			fprintf(f, "  %s+0x%X", si->Name, (unsigned)disp);
+			if (g_symLine) {
+				IMAGEHLP_LINE64 ln; memset(&ln, 0, sizeof(ln)); ln.SizeOfStruct = sizeof(ln);
+				DWORD ld = 0;
+				if (g_symLine(GetCurrentProcess(), (DWORD64)addr, &ld, &ln)) fprintf(f, "  %s:%u", ln.FileName, (unsigned)ln.LineNumber);
+			}
+		}
+	}
+	fprintf(f, "\n");
+}
+
+// walks the saved frame pointers and scans the top of the stack for return addresses inside the exe
+static void g_crashStack(FILE* f, CONTEXT* c, char* base, DWORD imageSize) {
+#ifdef _M_IX86
+	__try {
+		fprintf(f, "frame-pointer chain:\n");
+		DWORD ebp = c->Ebp;
+		for (int i = 0; i < 24 && ebp && !(ebp & 3); ++i) {
+			DWORD ret = ((DWORD*)ebp)[1];
+			DWORD next = ((DWORD*)ebp)[0];
+			if ((char*)ret >= base && (char*)ret < base + imageSize) g_crashPrintAddr(f, "ebp", ret, base);
+			if (next <= ebp) break;
+			ebp = next;
+		}
+		fprintf(f, "stack scan (values that point into the exe, from esp up):\n");
+		DWORD* sp = (DWORD*)c->Esp;
+		int hits = 0;
+		for (int i = 0; i < 1024 && hits < 40; ++i) {
+			DWORD v = sp[i];
+			if ((char*)v >= base && (char*)v < base + imageSize) { g_crashPrintAddr(f, "stk", v, base); ++hits; }
+		}
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		fprintf(f, "  (stack not readable any further)\n");
+	}
+#endif
+}
+
+
+// ---- Heap checker: active only if a file "heapcheck.txt" exists next to the exe ----
+// Every block gets a header and a tail canary, freed blocks are filled with 0xDD and kept in a quarantine.
+// At every breadcrumb (util/Crumb.h) and at crash time all blocks are verified; problems go to heap.log
+// together with the function that allocated (and freed) the damaged block.
+#include <malloc.h>
+namespace hc {
+	static const unsigned LIVE = 0xA110CA7Eu, FREED = 0xF3EEDB10u, BAD = 0xBAD0BAD0u;
+	struct Hdr { unsigned magic; unsigned size; unsigned allocRet; unsigned freeRet; Hdr* prev; Hdr* next; };
+	static const unsigned HSZ = (sizeof(Hdr) + 7) & ~7u;
+	static const unsigned TAIL = 8;
+	static volatile LONG on = -1;
+	static volatile LONG lk = 0;
+	static Hdr* head = NULL;
+	static const unsigned QCAP = 8192;
+	static const unsigned QMAX = 48u * 1024u * 1024u;
+	static Hdr* q[QCAP];
+	static unsigned qHead = 0, qCount = 0, qBytes = 0;
+	static int reports = 0;
+	static inline void lock() { while (InterlockedCompareExchange(&lk, 1, 0)) YieldProcessor(); }
+	static inline void unlock() { InterlockedExchange(&lk, 0); }
+
+	static bool enabled() {
+		if (on < 0) {
+			char p[300];
+			DWORD n = GetModuleFileNameA(NULL, p, 259);
+			p[n] = 0;
+			char* sl = strrchr(p, '\\');
+			if (sl) strcpy(sl + 1, "heapcheck.txt"); else strcpy(p, "heapcheck.txt");
+			on = (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) ? 1 : 0;
+		}
+		return on == 1;
+	}
+	static bool tailOk(Hdr* h) {
+		const unsigned char* t = (const unsigned char*)h + HSZ + h->size;
+		for (unsigned i = 0; i < TAIL; ++i) if (t[i] != 0xFD) return false;
+		return true;
+	}
+	static int freedFirstDiff(Hdr* h) {
+		const unsigned char* u = (const unsigned char*)h + HSZ;
+		for (unsigned i = 0; i < h->size; ++i) if (u[i] != 0xDD) return (int)i;
+		return -1;
+	}
+	static void report(const char* what, Hdr* h, int extra) {
+		if (reports >= 40) return;
+		++reports;
+		FILE* f = g_diagOpen("heap.log", "a");
+		if (!f) return;
+		char* exeBase = (char*)GetModuleHandleA(NULL);
+		{
+			char mn[300]; DWORD n = GetModuleFileNameA(NULL, mn, 259); mn[n] = 0;
+			char* sl = strrchr(mn, '\\'); if (sl) *sl = 0;
+			g_crashLoadSymbols(mn);
+		}
+		unsigned cn = g_crumbs.n;
+		const char* step = cn ? g_crumbs.s[(cn - 1) & 31] : "(none)";
+		fprintf(f, "%s\n  after step: %s\n  block %p size %u extra=%d\n", what, step ? step : "(none)", (void*)((char*)h + HSZ), h->size, extra);
+		if (h->allocRet) g_crashPrintAddr(f, "allocated at", h->allocRet, exeBase);
+		if (h->freeRet) g_crashPrintAddr(f, "freed at    ", h->freeRet, exeBase);
+		fprintf(f, "\n");
+		fclose(f);
+	}
+	static void* alloc(size_t n, void* ret) {
+		if (!enabled()) { void* p = malloc(n ? n : 1); memtrace::add(p, ret, n); return p; }
+		char* raw = (char*)malloc(HSZ + n + TAIL);
+		if (!raw) return NULL;
+		Hdr* h = (Hdr*)raw;
+		h->magic = LIVE; h->size = (unsigned)n; h->allocRet = (unsigned)(size_t)ret; h->freeRet = 0;
+		memset(raw + HSZ + n, 0xFD, TAIL);
+		lock();
+		h->prev = NULL; h->next = head;
+		if (head) head->prev = h;
+		head = h;
+		unlock();
+		memtrace::add(raw + HSZ, ret, n);
+		return raw + HSZ;
+	}
+	static void release(void* p, void* ret) {
+		if (!p) return;
+		if (!enabled()) { memtrace::del(p); free(p); return; }
+		Hdr* h = (Hdr*)((char*)p - HSZ);
+		if (h->magic == FREED) { report("DOUBLE DELETE: this block was already deleted", h, 0); return; }
+		if (h->magic != LIVE && h->magic != BAD) { report("delete of a pointer that is not a block from operator new (or its header was overwritten)", h, (int)h->magic); return; }
+		if (h->magic == LIVE && !tailOk(h)) { report("HEAP OVERRUN: bytes after the end of the block were overwritten (found when the block was deleted)", h, 0); }
+		memtrace::del(p);
+		Hdr* ev[4]; int ne = 0;
+		lock();
+		if (h->prev) h->prev->next = h->next; else head = h->next;
+		if (h->next) h->next->prev = h->prev;
+		h->magic = FREED; h->freeRet = (unsigned)(size_t)ret;
+		memset(p, 0xDD, h->size);
+		if (qCount == QCAP) { ev[ne++] = q[qHead]; qBytes -= q[qHead]->size; } else ++qCount;
+		q[qHead] = h; qHead = (qHead + 1) % QCAP; qBytes += h->size;
+		while (qBytes > QMAX && qCount > 1 && ne < 4) {
+			unsigned oldest = (qHead + QCAP - qCount) % QCAP;
+			Hdr* o = q[oldest]; q[oldest] = NULL; --qCount; qBytes -= o->size; ev[ne++] = o;
+		}
+		unlock();
+		for (int i = 0; i < ne; ++i) {
+			int d = freedFirstDiff(ev[i]);
+			if (d >= 0) report("USE AFTER DELETE: a deleted block was written to (found when it left the quarantine)", ev[i], d);
+			free(ev[i]);
+		}
+	}
+	// verifies every live block and every block in the quarantine
+	static void sweep() {
+		if (!enabled()) return;
+		Hdr* bad[16]; int kind[16]; int extra[16]; int nb = 0;
+		lock();
+		for (Hdr* h = head; h && nb < 16; h = h->next) {
+			if (h->magic == BAD) continue;
+			if (h->magic != LIVE) { bad[nb] = h; kind[nb] = 2; extra[nb] = (int)h->magic; ++nb; h->magic = BAD; continue; }
+			if (!tailOk(h)) { bad[nb] = h; kind[nb] = 0; extra[nb] = 0; ++nb; h->magic = BAD; }
+		}
+		for (unsigned i = 0; i < qCount && nb < 16; ++i) {
+			Hdr* h = q[(qHead + QCAP - qCount + i) % QCAP];
+			if (!h || h->magic != FREED) continue;
+			int d = freedFirstDiff(h);
+			if (d >= 0) { bad[nb] = h; kind[nb] = 1; extra[nb] = d; ++nb; h->magic = BAD; }
+		}
+		unlock();
+		for (int i = 0; i < nb; ++i) {
+			if (kind[i] == 0) report("HEAP OVERRUN: bytes after the end of a live block were overwritten (found by the periodic check)", bad[i], 0);
+			else if (kind[i] == 1) report("USE AFTER DELETE: a deleted block was written to (offset in extra)", bad[i], extra[i]);
+			else report("header of a live block was overwritten", bad[i], extra[i]);
+		}
+		int hr = _heapchk();
+		if (hr != _HEAPOK && hr != _HEAPEMPTY && reports < 40) {
+			++reports;
+			FILE* f = g_diagOpen("heap.log", "a");
+			if (f) { fprintf(f, "_heapchk() says the CRT heap is damaged (code %d)\n\n", hr); fclose(f); }
+		}
+	}
+	static void onCrumb(const char*) { sweep(); }
+	static void init() { if (enabled()) g_crumbHook = onCrumb; }
+}
+void* operator new(size_t n) throw(std::bad_alloc) { void* p = hc::alloc(n, _ReturnAddress()); if (!p) throw std::bad_alloc(); return p; }
+void* operator new[](size_t n) throw(std::bad_alloc) { void* p = hc::alloc(n, _ReturnAddress()); if (!p) throw std::bad_alloc(); return p; }
+void* operator new(size_t n, const std::nothrow_t&) throw() { return hc::alloc(n, _ReturnAddress()); }
+void* operator new[](size_t n, const std::nothrow_t&) throw() { return hc::alloc(n, _ReturnAddress()); }
+void operator delete(void* p) throw() { hc::release(p, _ReturnAddress()); }
+void operator delete[](void* p) throw() { hc::release(p, _ReturnAddress()); }
+void operator delete(void* p, const std::nothrow_t&) throw() { hc::release(p, _ReturnAddress()); }
+void operator delete[](void* p, const std::nothrow_t&) throw() { hc::release(p, _ReturnAddress()); }
+
 static LONG WINAPI g_crashFilter(EXCEPTION_POINTERS* ep) {
 	FILE* f = g_diagOpen("crash.log", "a");
 	if (f) {
 		time_t t = time(NULL);
 		fprintf(f, "=== crash %s", ctime(&t));
-		fprintf(f, "code=0x%08X address=%p private=%uMB\n", (unsigned)ep->ExceptionRecord->ExceptionCode, ep->ExceptionRecord->ExceptionAddress, g_workingSetMB());
+		EXCEPTION_RECORD* er = ep->ExceptionRecord;
+		fprintf(f, "code=0x%08X address=%p private=%uMB\n", (unsigned)er->ExceptionCode, er->ExceptionAddress, g_workingSetMB());
+		if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
+			fprintf(f, "access violation: %s address %p\n", er->ExceptionInformation[0] == 0 ? "read of" : (er->ExceptionInformation[0] == 1 ? "write to" : "execute at"), (void*)er->ExceptionInformation[1]);
+		DWORD tid = GetCurrentThreadId();
+		fprintf(f, "thread=%u (%s)\n", (unsigned)tid, tid == g_mainThreadId ? "main thread" : "worker thread");
 		HMODULE m = NULL;
-		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)ep->ExceptionRecord->ExceptionAddress, &m);
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)er->ExceptionAddress, &m);
 		char mn[260] = {0}; if (m) GetModuleFileNameA(m, mn, 259);
-		fprintf(f, "module=%s base=%p offset=0x%X\n", mn, m, (unsigned)((char*)ep->ExceptionRecord->ExceptionAddress - (char*)m));
-		void* st[32]; USHORT n = CaptureStackBackTrace(0, 32, st, NULL);
-		for (USHORT i = 0; i < n; ++i) fprintf(f, "  #%u %p (+0x%X)\n", (unsigned)i, st[i], (unsigned)((char*)st[i] - (char*)GetModuleHandleA(NULL)));
+		fprintf(f, "module=%s base=%p offset=0x%X\n", mn, m, (unsigned)((char*)er->ExceptionAddress - (char*)m));
+		char* exeBase = (char*)GetModuleHandleA(NULL);
+		DWORD imageSize = 0;
+		{
+			IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)exeBase;
+			IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(exeBase + dos->e_lfanew);
+			imageSize = nt->OptionalHeader.SizeOfImage;
+			time_t bt = (time_t)nt->FileHeader.TimeDateStamp;
+			fprintf(f, "exe linked: %s", ctime(&bt)); // (UTC offset of this PC applies)
+		}
+#ifdef _M_IX86
+		CONTEXT* c = ep->ContextRecord;
+		fprintf(f, "eip=%08X esp=%08X ebp=%08X eax=%08X ebx=%08X ecx=%08X edx=%08X esi=%08X edi=%08X\n",
+			(unsigned)c->Eip, (unsigned)c->Esp, (unsigned)c->Ebp, (unsigned)c->Eax, (unsigned)c->Ebx, (unsigned)c->Ecx, (unsigned)c->Edx, (unsigned)c->Esi, (unsigned)c->Edi);
+#endif
+		// the last places the game passed (see util/Crumb.h): M = main thread, W = level generation thread
+		fprintf(f, "last steps (oldest first):\n");
+		{
+			unsigned n = g_crumbs.n;
+			unsigned from = n > 32 ? n - 32 : 0;
+			for (unsigned i = from; i < n; ++i) { const char* s = g_crumbs.s[i & 31]; if (s) fprintf(f, "  - %s\n", s); }
+		}
+		// function names (needs the .pdb next to the exe; Release builds create it)
+		char exeDir[260]; strcpy(exeDir, mn);
+		{ char* sl = strrchr(exeDir, '\\'); if (sl) *sl = 0; }
+		g_crashLoadSymbols(exeDir);
+		__try { hc::sweep(); } __except (EXCEPTION_EXECUTE_HANDLER) { fprintf(f, "(heap check could not finish)\n"); }
+		fprintf(f, "faulting instruction:\n");
+		g_crashPrintAddr(f, "eip", (DWORD)er->ExceptionAddress, exeBase);
+		if (ep->ContextRecord) g_crashStack(f, ep->ContextRecord, exeBase, imageSize);
+		fprintf(f, "\n");
 		fclose(f);
 	}
 	// minidump (dbghelp loaded dynamically)
@@ -752,12 +998,14 @@ int main(void) {
 	Gamespace::get().init((Minecraft*)g_app);
 	Stats::init((Minecraft*)g_app);
 	Achievements::init((Minecraft*)g_app);
+	PhotoAlbumScreen::setMinecraft((Minecraft*)g_app);
 	Gamespace::get().onGameStart((Minecraft*)g_app); // auto-sync at startup (if enabled)
 	g_app->setSize(appContext.platform->getScreenWidth(), appContext.platform->getScreenHeight());
 
 	//_beginthread(inputNetworkThread, 0, 0);
 	
 	memtrace::init();
+	hc::init();
 	SetUnhandledExceptionFilter(g_crashFilter);
 	// Main event loop
 	while(g_running && !app->wantToQuit())

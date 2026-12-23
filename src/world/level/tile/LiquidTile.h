@@ -123,11 +123,18 @@ public:
     }
 
     virtual void onPlace(Level* level, int x, int y, int z) {
+        if (evaporates(level)) { vaporize(level, x, y, z); return; }
         updateLiquid(level, x, y, z);
     }
 
     virtual void neighborChanged(Level* level, int x, int y, int z, int type) {
+        if (evaporates(level)) { vaporize(level, x, y, z); return; }
         updateLiquid(level, x, y, z);
+    }
+
+    // Water cannot exist in the Nether: it turns to steam the moment it appears.
+    bool evaporates(Level* level) {
+        return material == Material::water && level->dimension != NULL && level->dimension->ultraWarm;
     }
 
 protected:
@@ -139,6 +146,12 @@ protected:
 
 		setShape(0 + e, 0 + yo, 0 + e, 1 + e, 1 + yo, 1 + e);
         setTicking(true);
+    }
+
+	void vaporize(Level* level, int x, int y, int z) {
+        if (level->isClientSide) return;
+        level->setTile(x, y, z, 0);
+        fizz(level, x, y, z);
     }
 
 	void fizz(Level* level, int x, int y, int z) {

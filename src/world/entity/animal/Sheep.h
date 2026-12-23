@@ -48,6 +48,9 @@ public:
     void addAdditonalSaveData(CompoundTag* tag);
     void readAdditionalSaveData(CompoundTag* tag);
 
+    /*@Override*/
+    std::string getTexture(); // mob/sheep_<colour>.png
+
     int getColor() const;
     void setColor(int color);
 

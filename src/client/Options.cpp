@@ -28,6 +28,9 @@ void Options::initDefaultValues() {
 	hideJoystick = false;
 	vsync = true;
 	autoJump = true;
+	panorama = false;
+	beautifulSkies = true;
+	animatedWater = true;
 	language = "en_US";
 	showDebugInfo = false;
 	worldEditEnabled = true;
@@ -116,7 +119,7 @@ void Options::initDefaultValues() {
 //	for now, then to have it spread all around the game code (even if
 //	it would be slightly better performance with it inlined. Should
 //  probably create separate subclasses (or read from file). @fix @todo.
-#if defined(ANDROID) || defined(__APPLE__) || defined(RPI)
+#if defined(ANDROID) || (defined(__APPLE__) && !defined(MCPE_MAC)) || defined(RPI)
     viewDistance = 2;
     thirdPersonView = false;
 	useMouseForDigging = false;
@@ -171,6 +174,10 @@ const Options::Option
 	Options::Option::HIDE_JOYSTICK       (21, "options.hidejoystick", false, true),
 	Options::Option::VSYNC               (23, "options.vsync", false, true),
 	Options::Option::AUTO_JUMP           (24, "options.autojump", false, true),
+	Options::Option::PANORAMA            (25, "options.panorama", false, true),
+	Options::Option::FANCY_GRAPHICS      (26, "options.fancygraphics", false, true),
+	Options::Option::BEAUTIFUL_SKIES     (27, "options.beautifulskies", false, true),
+	Options::Option::ANIMATED_WATER      (28, "options.animatedwater", false, true),
 	Options::Option::WORLDEDIT           (22, "options.worldedit", false, true),
 	Options::Option::PIXELS_PER_MILLIMETER(19, "options.pixelspermilimeter", true, false);
 
@@ -319,9 +326,12 @@ void Options::update()
 			if (readInt(value, v) && v >= 0 && v <= 4) guiScale = v;
 		}
 		if (key == OptionStrings::Game_AutoJump) readBool(value, autoJump);
+		if (key == OptionStrings::Graphics_Panorama) readBool(value, panorama);
+		if (key == OptionStrings::Graphics_BeautifulSkies) readBool(value, beautifulSkies);
+		if (key == OptionStrings::Graphics_AnimatedWater) readBool(value, animatedWater);
 	}
     
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 //    if (minecraft->isSuperFast()) {
 //        viewDistance = (viewDistance>0)? --viewDistance : 0;
 //    }
@@ -393,6 +403,9 @@ void Options::save()
 	addOptionToSaveOutput(stringVec, OptionStrings::Graphics_RenderDistance, viewDistance);
 	addOptionToSaveOutput(stringVec, OptionStrings::Game_GuiScale, guiScale);
 	addOptionToSaveOutput(stringVec, OptionStrings::Game_AutoJump, autoJump);
+	addOptionToSaveOutput(stringVec, OptionStrings::Graphics_Panorama, panorama);
+	addOptionToSaveOutput(stringVec, OptionStrings::Graphics_BeautifulSkies, beautifulSkies);
+	addOptionToSaveOutput(stringVec, OptionStrings::Graphics_AnimatedWater, animatedWater);
 
 	// Input
 	addOptionToSaveOutput(stringVec, OptionStrings::Controls_InvertMouse, invertYMouse);

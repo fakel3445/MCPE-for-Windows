@@ -17,8 +17,12 @@ void BytesDataOutput::writeString( const std::string& v )
 //
 std::string BytesDataInput::readString() {
 	int len = readShort();
+	if (len < 0)	// negative length (damaged data): readBytes would get a huge size
+		len = 0;
 	if (len > MAX_STRING_LENGTH - 1)
 		len = MAX_STRING_LENGTH - 1;
+	if (len > bytesLeft())
+		len = bytesLeft();
 	char* buffer = new char[len + 1];
 	readBytes(buffer, len);
 	buffer[len] = 0;

@@ -1,4 +1,5 @@
 #include "Sheep.h"
+#include <cstdio>
 #include "../../item/DyePowderItem.h"
 #include "../../level/tile/LevelEvent.h"
 
@@ -117,6 +118,14 @@ void Sheep::readAdditionalSaveData( CompoundTag* tag )
 	super::readAdditionalSaveData(tag);
 	setSheared(tag->getBoolean("Sheared"));
 	setColor((int) tag->getByte("Color"));
+}
+
+std::string Sheep::getTexture()
+{
+	// the picture holds the sheared skin (with specks of the dye, so a shorn sheep keeps its colour) and the fur
+	char buf[40];
+	sprintf(buf, "mob/sheep_%d.png", getColor());
+	return std::string(buf);
 }
 
 int Sheep::getColor() const

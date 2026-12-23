@@ -27,8 +27,9 @@ public:
 
 	void read(RakNet::BitStream* bitStream) {
         bitStream->Read(containerId);
-        short numItems;
-        bitStream->Read(numItems);
+        short numItems = 0;
+        if (!bitStream->Read(numItems)) numItems = 0;
+        if (numItems < 0 || numItems > (int)(bitStream->GetNumberOfUnreadBits() / 40)) numItems = 0;	// 5 bytes per item
         for (int i = 0; i < numItems; ++i)
             items.push_back( PacketUtil::readItemInstance(bitStream) );
     }

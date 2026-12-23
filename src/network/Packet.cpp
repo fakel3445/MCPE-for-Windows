@@ -204,9 +204,13 @@ namespace PacketUtil
 	ItemInstance readItemInstance(RakNet::BitStream* stream) {
 		short id, aux;
 		unsigned char count;
+		id = 0; aux = 0; count = 0;
 		stream->Read(id);
 		stream->Read(count);
 		stream->Read(aux);
-		return ItemInstance(id, count, aux);
+		ItemInstance item(id, count, aux);
+		if (!item.isValid())	// an id nobody registered would crash as soon as the item is drawn or used
+			return ItemInstance();
+		return item;
 	}
 }

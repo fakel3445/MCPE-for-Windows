@@ -52,6 +52,8 @@ Mob::Mob(Level* level)
 	attackAnim(0), oAttackAnim(0),
 
 	autoSendPosRot(true),
+	ridingCart(false),
+	remoteInputTicks(0), remoteForward(0), remoteStrafe(0), remoteSneak(false), remoteJump(false),
 	sentX(0), sentY(0), sentZ(0),
 	sentRotX(0), sentRotY(0),
 	sentXd(0), sentYd(0), sentZd(0),
@@ -152,6 +154,13 @@ void Mob::baseTick()
 {
 	oAttackAnim = attackAnim;
 	super::baseTick();
+
+	// tell the clients that this mob burns (they do not simulate fire themselves)
+	if (!level->isClientSide) {
+		const bool burning = onFire > 0;
+		if (burning != getSharedFlag(SharedFlagsInformation::FLAG_ONFIRE))
+			setSharedFlag(SharedFlagsInformation::FLAG_ONFIRE, burning);
+	}
 
 	TIMER_PUSH("mobBaseTick");
 
@@ -270,9 +279,32 @@ void Mob::superTick()
 	super::tick();
 }
 
+void Mob::setRiding(bool riding)
+{
+	if (ridingCart == riding) return;
+	ridingCart = riding;
+	if (!riding) remoteInputTicks = 0;
+	// the guests do not decide who sits where: the host tells them
+	if (!level->isClientSide && isPlayer()) {
+		if (riding) level->broadcastEntityEvent(this, EntityEvent::RIDE_START);
+		else        level->broadcastEntityEvent(this, EntityEvent::RIDE_STOP);
+	}
+}
+
+void Mob::setRemoteRiderInput(float forward, float strafe, bool sneak, bool jump)
+{
+	remoteForward = forward;
+	remoteStrafe = strafe;
+	remoteSneak = sneak;
+	remoteJump = jump;
+	remoteInputTicks = 10; // a guest keeps sending; if it goes quiet we fall back to nothing
+}
+
 void Mob::tick()
 {
 	super::tick();
+
+	if (remoteInputTicks > 0) remoteInputTicks--;
 
 	if (arrowCount > 0) {
 		if (removeArrowTime <= 0) {
@@ -569,6 +601,7 @@ void Mob::causeFallDamage( float distance )
 
 void Mob::travel( float xa, float ya )
 {
+	if (ridingCart) { xd = yd = zd = 0; return; }
 	if (isInWater()) {
 		float yo = y;
 		moveRelative(xa, ya, 0.02f);
@@ -1011,6 +1044,10 @@ void Mob::handleEntityEvent(char id) {
         level->playSound(this, getDeathSound(), getSoundVolume(), getVoicePitch());
         health = 0;
         die(NULL);
+    } else if (id == EntityEvent::RIDE_START) {
+        ridingCart = true;
+    } else if (id == EntityEvent::RIDE_STOP) {
+        ridingCart = false;
     } else {
         super::handleEntityEvent(id);
     }
@@ -1077,6 +1114,10 @@ void Mob::checkDespawn(Mob* nearestBlocking) {
 			noActionTime = 0;
 	}
 }
+bool Mob::isOnFire() {
+	return onFire > 0 || getSharedFlag(SharedFlagsInformation::FLAG_ONFIRE);
+}
+
 bool Mob::getSharedFlag(int flag) {
 	return entityData.getFlag<SharedFlagsInformation::SharedFlagsInformationType> (SharedFlagsInformation::DATA_SHARED_FLAGS_ID, flag);
 }

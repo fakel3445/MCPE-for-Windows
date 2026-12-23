@@ -21,16 +21,17 @@
 #include "../../../../world/item/crafting/Recipe.h"
 #include "../../../player/input/touchscreen/TouchAreaModel.h"
 #include "../ArmorScreen.h"
+#include "../../../../locale/I18n.h"
 
 namespace Touch {
 
-#if defined(__APPLE__)
+#if (defined(__APPLE__) && !defined(MCPE_MAC))
     static const std::string demoVersionString("Not available in the Lite version");
 #else
     static const std::string demoVersionString("Not available in the demo version");
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
     static const float BorderPixels = 4;
     #ifdef DEMO_MODE
         static const float BlockPixels = 22;
@@ -53,6 +54,9 @@ static const int By = 6; // Border Frame height
 IngameBlockSelectionScreen::IngameBlockSelectionScreen() 
 :	selectedItem(0),
 	_blockList(NULL),
+	_useTabs(false),
+	_tab(0),
+	_paneMarginX(0),
 	_pendingClose(false),
 	bArmor  (4, "Armor"),
 	bDone   (3, ""),
@@ -63,9 +67,14 @@ IngameBlockSelectionScreen::IngameBlockSelectionScreen()
 {
 }
 
+// the tab that was open the last time (kept while the game runs)
+static int s_lastCreativeTab = 0;
+static const int TabHeight = 22;
+
 IngameBlockSelectionScreen::~IngameBlockSelectionScreen()
 {
 	delete _blockList;
+	for (unsigned int i = 0; i < _tabButtons.size(); ++i) delete _tabButtons[i];
 }
 
 void IngameBlockSelectionScreen::init()
@@ -79,15 +88,23 @@ void IngameBlockSelectionScreen::init()
 	const int realWidth = InventoryColumns * ItemSize;
 	const int realBx = (width - realWidth) / 2;
 
-	IntRectangle rect(realBx,
-#ifdef __APPLE__
-		24 + By - ((width==240)?1:0), realWidth, ((width==240)?1:0) + height-By-By-20-24);
-#else
-		24 + By, realWidth, height-By-By-20-24);
-#endif
+	_useTabs = inventory->hasCreativeTabs();
+	const int tabH = _useTabs ? TabHeight : 0;
+	if (_useTabs) {
+		_tab = s_lastCreativeTab;
+		if (_tab < 0 || _tab >= Inventory::TAB_COUNT) _tab = 0;
+		inventory->getCreativeTabSlots(_tab, _tabSlots);
+	}
 
-	_blockList = new InventoryPane(this, minecraft, rect, width, BorderPixels, inventory->getContainerSize() - Inventory::MAX_SELECTION_SIZE, ItemSize, (int)BorderPixels);
-	_blockList->fillMarginX = realBx;
+	IntRectangle rect(realBx,
+#if defined(__APPLE__) && !defined(MCPE_MAC)
+		24 + By - ((width==240)?1:0) + tabH, realWidth, ((width==240)?1:0) + height-By-By-20-24 - tabH);
+#else
+		24 + By + tabH, realWidth, height-By-By-20-24 - tabH);
+#endif
+	_paneRect = rect;
+	_paneMarginX = realBx;
+	rebuildPane();
 
 	//for (int i = 0; i < inventory->getContainerSize(); ++i)
 		//LOGI("> %d - %s\n", i, inventory->getItem(i)? inventory->getItem(i)->getDescriptionId().c_str() : "<-->\n");
@@ -115,6 +132,48 @@ void IngameBlockSelectionScreen::init()
 		buttons.push_back(&bCraft);
 		buttons.push_back(&bArmor);
 	}
+	if (_useTabs) {
+		for (int i = 0; i < Inventory::TAB_COUNT; ++i) {
+			TButton* b = new TButton(20 + i, "");
+			_tabButtons.push_back(b);
+			buttons.push_back(b);
+		}
+		bHeader.msg = I18n::get(Inventory::getCreativeTabKey(_tab));
+	}
+}
+
+void IngameBlockSelectionScreen::rebuildPane()
+{
+	delete _blockList;
+	const int count = _useTabs ? (int)_tabSlots.size()
+	                           : minecraft->player->inventory->getContainerSize() - Inventory::MAX_SELECTION_SIZE;
+	_blockList = new InventoryPane(this, minecraft, _paneRect, width, BorderPixels, count, ItemSize, (int)BorderPixels);
+	_blockList->fillMarginX = _paneMarginX;
+}
+
+void IngameBlockSelectionScreen::selectTab(int tab)
+{
+	if (!_useTabs || tab < 0 || tab >= Inventory::TAB_COUNT) return;
+	if (tab != _tab) minecraft->soundEngine->playUI("random.click", 1, 1);
+	_tab = s_lastCreativeTab = tab;
+	minecraft->player->inventory->getCreativeTabSlots(_tab, _tabSlots);
+	bHeader.msg = I18n::get(Inventory::getCreativeTabKey(_tab));
+	rebuildPane();
+	layoutTabs();
+}
+
+void IngameBlockSelectionScreen::layoutTabs()
+{
+	if (!_useTabs) return;
+	const int n = (int)_tabButtons.size();
+	for (int i = 0; i < n; ++i) {
+		Button* b = _tabButtons[i];
+		b->x = i * width / n;
+		b->width = (i + 1) * width / n - b->x;
+		b->y = 24;
+		b->height = TabHeight;
+		b->selected = (i == _tab);
+	}
 }
 
 void IngameBlockSelectionScreen::setupPositions() {
@@ -133,6 +192,8 @@ void IngameBlockSelectionScreen::setupPositions() {
 		bHeader.width = width - bCraft.width - bArmor.width;// -  bDone.w;
 		bHeader.xText = bHeader.x + (bHeader.width - bDone.width) /2;
 	}
+
+	layoutTabs();
 
 	clippingArea.x = 0;
 	clippingArea.w = minecraft->width;
@@ -170,7 +231,11 @@ void IngameBlockSelectionScreen::mouseReleased(int x, int y, int buttonNum) {
 bool IngameBlockSelectionScreen::addItem(const InventoryPane* pane, int itemId)
 {
 	Inventory* inventory = minecraft->player->inventory;
-	itemId += Inventory::MAX_SELECTION_SIZE;
+	if (_useTabs) {
+		if (itemId < 0 || itemId >= (int)_tabSlots.size()) return false;
+		itemId = _tabSlots[itemId];
+	} else
+		itemId += Inventory::MAX_SELECTION_SIZE;
 
 	if (!inventory->getItem(itemId))
 		return false;
@@ -178,7 +243,7 @@ bool IngameBlockSelectionScreen::addItem(const InventoryPane* pane, int itemId)
 	inventory->moveToSelectionSlot(0, itemId, true);
 
 	inventory->selectSlot(0);
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 	minecraft->soundEngine->playUI("random.pop", 0.3f, 0.3f);//1.0f + 0.2f*(Mth::random()-Mth::random()));
 #else
     minecraft->soundEngine->playUI("random.pop2", 1.0f, 0.3f);//1.0f + 0.2f*(Mth::random()-Mth::random()));
@@ -202,6 +267,13 @@ void IngameBlockSelectionScreen::render( int xm, int ym, float a )
 
 	Screen::render(xm, ym, a);
 	_blockList->render(xm, ym, a);
+
+	// icons of the creative tabs
+	for (unsigned int i = 0; i < _tabButtons.size(); ++i) {
+		Button* b = _tabButtons[i];
+		ItemInstance icon = Inventory::getCreativeTabIcon((int)i);
+		ItemRenderer::renderGuiItem(NULL, minecraft->textures, &icon, (float)(b->x + (b->width - 16) / 2), (float)(b->y + (b->height - 16) / 2), 16, 16, false);
+	}
 
 	// render frame
 	IntRectangle& bbox = _blockList->rect;
@@ -231,6 +303,9 @@ void IngameBlockSelectionScreen::buttonClicked(Button* button) {
 	if (button->id == bDone.id)
 		minecraft->setScreen(NULL);
 
+	if (button->id >= 20 && button->id < 20 + Inventory::TAB_COUNT)
+		selectTab(button->id - 20);
+
     if (button->id == bMenu.id)
         minecraft->screenChooser.setScreen(SCREEN_PAUSE);
 
@@ -243,6 +318,11 @@ void IngameBlockSelectionScreen::buttonClicked(Button* button) {
 
 bool IngameBlockSelectionScreen::isAllowed( int slot )
 {
+	if (_useTabs) {
+		if (slot < 0 || slot >= (int)_tabSlots.size())
+			return false;
+		return true;
+	}
 	if (slot < 0 || slot >= minecraft->player->inventory->getContainerSize())
 		return false;
 
@@ -261,6 +341,11 @@ bool IngameBlockSelectionScreen::hasClippingArea( IntRectangle& out )
 std::vector<const ItemInstance*> IngameBlockSelectionScreen::getItems( const InventoryPane* forPane )
 {
 	std::vector<const ItemInstance*> out;
+	if (_useTabs) {
+		for (unsigned int i = 0; i < _tabSlots.size(); ++i)
+			out.push_back(minecraft->player->inventory->getItem(_tabSlots[i]));
+		return out;
+	}
 	for (int i = Inventory::MAX_SELECTION_SIZE; i < minecraft->player->inventory->getContainerSize(); ++i)
 		out.push_back(minecraft->player->inventory->getItem(i));
 	return out;
@@ -272,6 +357,11 @@ std::vector<const ItemInstance*> IngameBlockSelectionScreen::getItems( const Inv
 void Touch::IngameBlockSelectionScreen::keyPressed(int eventKey) {
 	if (eventKey == Keyboard::KEY_E || eventKey == Keyboard::KEY_ESCAPE) {
 		minecraft->setScreen(NULL);
+		return;
+	}
+	// 1..5 switch the creative tab
+	if (_useTabs && eventKey >= '1' && eventKey < '1' + Inventory::TAB_COUNT) {
+		selectTab(eventKey - '1');
 		return;
 	}
 	super::keyPressed(eventKey);

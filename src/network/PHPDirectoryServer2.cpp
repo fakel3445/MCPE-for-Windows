@@ -147,7 +147,7 @@ HTTPReadResult PHPDirectoryServer2::ProcessHTTPRead(RakNet::RakString httpRead)
 
 	if (*c=='\n')
 		c++;
-	char buff[256];
+	char buff[256]; buff[0] = 0;
 	int buffIndex;
 	bool isCommand=true;
 	DataStructures::List<RakNet::RakString> columns;

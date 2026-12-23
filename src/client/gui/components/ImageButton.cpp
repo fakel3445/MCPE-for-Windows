@@ -1,4 +1,5 @@
 #include "ImageButton.h"
+#include "../Ui072.h"
 #include "../../renderer/Tesselator.h"
 #include "../../Minecraft.h"
 #include "../../../platform/log.h"
@@ -164,18 +165,9 @@ void OptionButton::mouseClicked( Minecraft* minecraft, int x, int y, int buttonN
 }
 
 
-// Draws the option as a switch: dark track (green when on) with a light knob
+// Draws the option as a switch in the style of the 0.7.x settings
 void OptionButton::render(Minecraft* minecraft, int xm, int ym) {
 	if (!switchStyle) { super::render(minecraft, xm, ym); return; }
 	if (!visible) return;
-	minecraft->textures->loadAndBindTexture("gui/touchgui.png");
-	const bool on = _secondImage;
-	if (on) glColor4f2(0.35f, 0.8f, 0.35f, 1);
-	else    glColor4f2(1, 1, 1, 1);
-	blit(x, y, 66, 0, width, height, 66, 26);
-
-	glColor4f2(1, 1, 1, 1);
-	const int kw = (width * 9) / 20;
-	const int kx = on ? (x + width - kw - 1) : (x + 1);
-	blit(kx, y + 1, 0, 0, kw, height - 2, 66, 26);
+	Ui072::g().toggle(x, y, width, height, _secondImage, isInside(xm, ym));
 }

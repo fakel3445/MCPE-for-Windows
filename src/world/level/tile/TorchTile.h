@@ -150,7 +150,7 @@ public:
             level->addParticle(PARTICLETYPE(flame), x, y, z, 0, 0, 0);
         }
     }
-private:
+protected:
     bool isConnection(Level* level, int x, int y, int z) {
         if (level->isSolidBlockingTile(x, y, z)) {
             return true;

@@ -36,6 +36,7 @@ class Player: public Mob
 
 	static const int DATA_PLAYER_FLAGS_ID = 16;
 	static const int DATA_BED_POSITION_ID = 17;
+	static const int DATA_ABSORPTION_ID = 18;
 	static const int PLAYER_SLEEP_FLAG = 1;
 
 public:
@@ -102,6 +103,12 @@ public:
 	int getMaxHealth();
 	bool isHurt();
 
+	// extra (golden) hearts from a golden apple: they take the damage first and vanish after a while
+	int getAbsorption() const; // in health points, 2 = one heart
+	void setAbsorption(int hp, int ticks);
+	/*@Override*/
+	void actuallyHurt(int dmg);
+
 	bool hurt(Entity* source, int dmg);
 	void hurtArmor(int dmg);
 	void setArmor(int slot, const ItemInstance* item);
@@ -165,6 +172,7 @@ protected:
 	static void animateRespawn(Player* player, Level* level);
 	void spawnEatParticles(const ItemInstance* useItem, int count);
 private:
+	int absorptionTicks;
 	void touch(Entity* entity);
 	
 	//void eat( ItemInstance* instance );
@@ -177,6 +185,12 @@ public:
     std::string name;
     int dimension;
 
+	// Nether portal: standing inside a portal block for a while takes you through it
+	bool inPortal;
+	float portalTime, oPortalTime;
+	int portalCooldown;
+	void handleInsidePortal();
+
 	Abilities abilities;
 	SimpleFoodData foodData;
     //Stats stats;
@@ -186,6 +200,7 @@ public:
 	// ok I know it's not so nice to build in RakNet dependency here, BUT I DON'T CARE! MUAHAHAHAHAHAHAHAHAHAHAHAHAHAHAHHAHAHAHAHAHAHAHAHHAHAHAHAHAHAHA
 	RakNet::RakNetGUID owner;
 	bool hasFakeInventory;
+	int fishingHookId; // entityId of the bobber this player has in the water (0 = none)
 	Pos bedPosition;
 	float bedOffsetX;
 	float bedOffsetY;

@@ -206,6 +206,7 @@ public:
     static Item* record_02;
 
 	static Item* camera;
+	static Item* portfolio;
 
 	static void initItems();
 	static void teardownItems();

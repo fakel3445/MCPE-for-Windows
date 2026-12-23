@@ -1071,6 +1071,25 @@ void Level::removeEntity(Entity* e) {
     }
 }
 
+void Level::detachPlayer(Player* p) {
+	if (!p) return;
+
+	int xc = p->xChunk;
+	int zc = p->zChunk;
+	if (p->inChunk && hasChunk(xc, zc)) {
+		getChunk(xc, zc)->removeEntity(p);
+	}
+	p->inChunk = false;
+
+	Util::remove(players, p);
+	Util::remove(entities, (Entity*) p);
+	entityIdLookup.erase(p->entityId);
+	for (int i = (int)_pendingPlayerRemovals.size() - 1; i >= 0; --i) {
+		if (_pendingPlayerRemovals[i].e == p) _pendingPlayerRemovals.erase(_pendingPlayerRemovals.begin() + i);
+	}
+	entityRemoved(p);
+}
+
 void Level::tileEntityChanged(int x, int y, int z, TileEntity* te) {
 	if (this->hasChunkAt(x, y, z)) {
 		getChunkAt(x, z)->markUnsaved();
@@ -1113,7 +1132,8 @@ void Level::addListener(LevelListener* listener) {
 
 void Level::removeListener(LevelListener* listener) {
 	ListenerList::iterator it = std::find(_listeners.begin(), _listeners.end(), listener);
-	_listeners.erase(it);
+	if (it != _listeners.end())
+		_listeners.erase(it);
 }
 
 std::vector<AABB>& Level::getCubes(const Entity* source, const AABB& box_) { //@attn: check the AABB* new/delete stuff
@@ -1170,6 +1190,9 @@ int Level::getSkyDarken(float a) {
 }
 
 Vec3 Level::getSkyColor(Entity* source, float a) {
+    // no sky under a ceiling (the Nether): the horizon colour fills the whole view
+    if (dimension->hasCeiling) return getFogColor(a);
+
     float td = getTimeOfDay(a);
 
 	float br = Mth::cos(td * Mth::PI * 2) * 2 + 0.5f;
@@ -1235,6 +1258,11 @@ float Level::getTimeOfDay(float a) {
 	//float out = dimension->getTimeOfDay(time, a);
 	//LOGI("getTime: %d, dayTime: %f\n", time, out);
 	//return out;
+}
+
+int Level::getMoonPhase() {
+	long day = levelData.getTime() / TICKS_PER_DAY;
+	return (int)(((day % 8) + 8) % 8);
 }
 
 float Level::getSunAngle(float a) {
@@ -1502,6 +1530,18 @@ void Level::tick(Entity* e) {
 }
 
 void Level::tick(Entity* e, bool actual) {
+	// NaN or absurd coordinates (a bug or a damaged / hostile packet) make the chunk and collision loops
+	// run forever: put players back at the spawn point and throw everything else away.
+	if (!(e->x > -1.0e6f && e->x < 1.0e6f && e->y > -1.0e6f && e->y < 1.0e6f && e->z > -1.0e6f && e->z < 1.0e6f)) {
+		if (e->isPlayer()) {
+			Pos sp = getSharedSpawnPos();
+			e->moveTo(sp.x + 0.5f, (float)sp.y + e->heightOffset, sp.z + 0.5f, 0, 0);
+			e->xd = e->yd = e->zd = 0;
+		} else {
+			e->remove();
+			return;
+		}
+	}
     int xc = Mth::floor(e->x);
     int zc = Mth::floor(e->z);
     int r = 32;
@@ -1586,12 +1626,14 @@ bool Level::containsAnyLiquid(const AABB& box) {
 }
 
 bool Level::containsFireTile(const AABB& box) {
-    int x0 = Mth::floor(box.x0);
-    int x1 = Mth::floor(box.x1 + 1);
-    int y0 = Mth::floor(box.y0);
-    int y1 = Mth::floor(box.y1 + 1);
-    int z0 = Mth::floor(box.z0);
-    int z1 = Mth::floor(box.z1 + 1);
+    // the box is shrunk a tiny bit, so that standing right next to a fire (or lava) block does not count as burning
+    const float e = 0.001f;
+    int x0 = Mth::floor(box.x0 + e);
+    int x1 = Mth::floor(box.x1 - e + 1);
+    int y0 = Mth::floor(box.y0 + e);
+    int y1 = Mth::floor(box.y1 - e + 1);
+    int z0 = Mth::floor(box.z0 + e);
+    int z1 = Mth::floor(box.z1 - e + 1);
 
     if (hasChunksAt(x0, y0, z0, x1, y1, z1)) {
         for (int x = x0; x < x1; x++)
@@ -1599,8 +1641,8 @@ bool Level::containsFireTile(const AABB& box) {
                 for (int z = z0; z < z1; z++) {
                     int t = getTile(x, y, z);
 
-                    if (/*t == ((Tile*)(Tile::fire))->id
-					 ||*/ t == Tile::lava->id
+                    if (t == ((Tile*)(Tile::fire))->id
+					 || t == Tile::lava->id
 					 || t == Tile::calmLava->id) {
  						 return true;
 					}

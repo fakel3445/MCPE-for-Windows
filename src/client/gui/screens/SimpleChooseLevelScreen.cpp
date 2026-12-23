@@ -1,7 +1,7 @@
 #include "SimpleChooseLevelScreen.h"
 #include "ProgressScreen.h"
 #include "ScreenChooser.h"
-#include "../components/Button.h"
+#include "../Font.h"
 #include "../../Minecraft.h"
 #include "../../../world/level/LevelSettings.h"
 #include "../../../platform/time.h"
@@ -12,105 +12,110 @@
 #include <cstdio>
 
 SimpleChooseLevelScreen::SimpleChooseLevelScreen(const std::string& levelName)
-:	bCreative(0),
-	bSurvival(0),
-	bBack(0),
-	levelName(levelName),
+:	bBack(1, "Back"),
+	bCreative(2, I18n::get("world.creative")),
+	bSurvival(3, I18n::get("world.survival")),
+	bGenerate(4, "Generate World"),
+	creative(true),
 	hasChosen(false),
+	levelName(levelName),
 	tfName(0),
 	tfSeed(0),
-	compact(false)
+	headerH(22), panelX(7), panelY(30), panelW(100), panelH(100), labelX(0)
 {
 }
 
 SimpleChooseLevelScreen::~SimpleChooseLevelScreen()
 {
-	delete bCreative;
-	delete bSurvival;
-	delete bBack;
 	delete tfName;
 	delete tfSeed;
 }
 
 void SimpleChooseLevelScreen::init()
 {
-	if (minecraft->useTouchscreen()) {
-		bCreative = new Touch::TButton(1, I18n::get("world.creative"));
-		bSurvival = new Touch::TButton(2, I18n::get("world.survival"));
-		bBack	  = new Touch::TButton(3, I18n::get("gui.back"));
-	} else {
-		bCreative = new Button(1, I18n::get("world.creative"));
-		bSurvival = new Button(2, I18n::get("world.survival"));
-		bBack	  = new Button(3, I18n::get("gui.back"));
-	}
 	TextField::clearFocus();
 	tfName = new TextField(&levelName, 24, 140, 16);
 	tfName->setFreeText(true);
 	tfSeed = new TextField(&seedText, 20, 140, 16);
 	tfSeed->setFreeText(true);
-	buttons.push_back(bCreative);
-	buttons.push_back(bSurvival);
-	buttons.push_back(bBack);
 
-	tabButtons.push_back(bCreative);
-	tabButtons.push_back(bSurvival);
-	tabButtons.push_back(bBack);
+	buttons.push_back(&bBack);
+	buttons.push_back(&bCreative);
+	buttons.push_back(&bSurvival);
+	buttons.push_back(&bGenerate);
+	tabButtons.push_back(&bBack);
+	tabButtons.push_back(&bCreative);
+	tabButtons.push_back(&bSurvival);
+	tabButtons.push_back(&bGenerate);
+	bCreative.toggled = creative;
+	bSurvival.toggled = !creative;
 }
 
 void SimpleChooseLevelScreen::setupPositions()
 {
-	const int bh = bCreative->height;
-	const int fieldH = tfName->height;
-	// full layout needs: 2 labeled fields + 2 stacked buttons with captions + Back
-	const int fullNeeded = 2 * (fieldH + 13) + 2 * (bh + 13) + bBack->height + 20;
-	compact = height < fullNeeded;
+	const float k = Ui072::k(width);
+	headerH = (int)(22 * k);
+	bBack.x = 3; bBack.y = 3; bBack.width = (int)(33 * k); bBack.height = headerH - 6;
 
-	tfName->width = tfSeed->width = (width - 20 < 140)? (width - 20) : 140;
-	tfName->x = tfSeed->x = (width - tfName->width) / 2;
+	panelX = (int)(7 * k);
+	panelY = headerH + (int)(5 * k);
+	panelW = width - panelX * 2;
+	panelH = height - panelY - (int)(4 * k);
+	labelX = panelX + 8;
 
-	if (!compact) {
-		bCreative->width = bSurvival->width = bBack->width = 120;
-		tfName->y = 14;
-		tfSeed->y = tfName->y + fieldH + 14;
-		bCreative->x = bSurvival->x = bBack->x = (width - bCreative->width) / 2;
-		bCreative->y = tfSeed->y + fieldH + 8;
-		bSurvival->y = bCreative->y + bh + 13;
-		bBack->y = height - bBack->height - 4;
-		if (bBack->y < bSurvival->y + bh + 13) bBack->y = bSurvival->y + bh + 13;
-	} else {
-		// small window: fields on top, the two mode buttons side by side, Back at the bottom
-		tfName->y = 11;
-		tfSeed->y = tfName->y + fieldH + 12;
-		int bw = (width - 12) / 2;
-		if (bw > 120) bw = 120;
-		bCreative->width = bSurvival->width = bw;
-		bCreative->x = width / 2 - bw - 2;
-		bSurvival->x = width / 2 + 2;
-		bCreative->y = bSurvival->y = tfSeed->y + fieldH + 4;
-		bBack->width = bw;
-		bBack->x = (width - bw) / 2;
-		bBack->y = bCreative->y + bh + 4;
-		if (bBack->y + bBack->height > height) bBack->y = height - bBack->height;
-	}
+	const int fh = (int)(18 * k);
+	const std::string lbl[2] = { "Name", "Seed" };
+	int lw = 0;
+	Ui072::columnScale(minecraft, lbl, 2, (panelW - 16) * 40 / 100, &lw);
+	const int fieldW = panelW - 16 - lw - 8;
+	int y = panelY + 8;
+	tfName->width = tfSeed->width = fieldW;
+	tfName->height = tfSeed->height = fh;
+	tfName->x = tfSeed->x = panelX + panelW - 8 - fieldW;
+	tfName->y = y;
+	tfSeed->y = y + fh + 6;
+	y = tfSeed->y + fh + 8;
+
+	const int bw = (panelW - 24) / 2;
+	const int bh = (int)(20 * k);
+	bCreative.width = bSurvival.width = bw;
+	bCreative.height = bSurvival.height = bh;
+	bCreative.x = panelX + 8;
+	bSurvival.x = panelX + 16 + bw;
+	bCreative.y = bSurvival.y = y;
+
+	bGenerate.height = (int)(22 * k);
+	bGenerate.width = panelW - 16;
+	bGenerate.x = panelX + 8;
+	bGenerate.y = panelY + panelH - 8 - bGenerate.height;
 }
 
 void SimpleChooseLevelScreen::render( int xm, int ym, float a )
 {
-	renderDirtBackground(0);
-	glEnable2(GL_BLEND);
+	Ui072& ui = Ui072::g();
+	ui.background(minecraft, width, height);
+	ui.panel(panelX, panelY, panelW, panelH);
 
-	drawString(minecraft->font, I18n::get("world.name"), tfName->x, tfName->y - 11, 0xffcccccc);
-	drawString(minecraft->font, I18n::get("world.seed"), tfSeed->x, tfSeed->y - 11, 0xffcccccc);
-	tfName->render(minecraft, xm * width / minecraft->width, ym * height / minecraft->height);
-	tfSeed->render(minecraft, xm * width / minecraft->width, ym * height / minecraft->height);
+	int gx, gy;
+	ui072Mouse(xm, ym, gx, gy);
+	const std::string lbl[2] = { "Name", "Seed" };
+	int lw = 0;
+	const float ls = Ui072::columnScale(minecraft, lbl, 2, (panelW - 16) * 40 / 100, &lw);
+	ui.text(minecraft, lbl[0], labelX, tfName->y + tfName->height / 2, Ui072::TEXT, ls);
+	ui.text(minecraft, lbl[1], labelX, tfSeed->y + tfSeed->height / 2, Ui072::TEXT, ls);
+	tfName->render(minecraft, gx, gy);
+	tfSeed->render(minecraft, gx, gy);
 
-	if (!compact) {
-		drawCenteredString(minecraft->font, I18n::get("world.creative.desc"), width/2, bCreative->y + bCreative->height + 3, 0xffcccccc);
-		drawCenteredString(minecraft->font, I18n::get("world.survival.desc"), width/2, bSurvival->y + bSurvival->height + 3, 0xffcccccc);
-	}
+	// description of the selected mode
+	const std::string desc = I18n::get(creative ? "world.creative.desc" : "world.survival.desc");
+	const int dy = bCreative.y + bCreative.height + 7;
+	if (dy + 8 < bGenerate.y)
+		ui.textCentered(minecraft, Ui072::fit(minecraft, desc, panelW - 16), width / 2, dy + 4, Ui072::TEXT_DIM);
+
+	ui.header(width, headerH);
+	ui.textCentered(minecraft, "Create a Local Game", width / 2, headerH / 2, Ui072::TEXT);
 
 	Screen::render(xm, ym, a);
-	glDisable2(GL_BLEND);
 }
 
 void SimpleChooseLevelScreen::mouseClicked(int x, int y, int buttonNum)
@@ -124,6 +129,7 @@ void SimpleChooseLevelScreen::mouseClicked(int x, int y, int buttonNum)
 void SimpleChooseLevelScreen::keyPressed(int eventKey)
 {
 	if (TextField::getFocused() != NULL) {
+		if (eventKey == 13 && TextField::getFocused() == tfSeed) { TextField::clearFocus(); generate(); return; }
 		TextField::getFocused()->keyPressed(eventKey);
 		return;
 	}
@@ -138,20 +144,25 @@ void SimpleChooseLevelScreen::keyboardNewChar(char c)
 
 void SimpleChooseLevelScreen::buttonClicked( Button* button )
 {
-	if (button == bBack) {
-		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
-		return;
+	if (button == &bBack) {
+		goBack();
+	} else if (button == &bCreative) {
+		creative = true;
+		bCreative.toggled = true; bSurvival.toggled = false;
+	} else if (button == &bSurvival) {
+		creative = false;
+		bCreative.toggled = false; bSurvival.toggled = true;
+	} else if (button == &bGenerate) {
+		generate();
 	}
+}
+
+void SimpleChooseLevelScreen::generate()
+{
 	if (hasChosen)
 		return;
 
-	int gameType;
-
-	if (button == bCreative)
-		gameType = GameType::Creative;
-
-	if (button == bSurvival)
-		gameType = GameType::Survival;
+	const int gameType = creative ? GameType::Creative : GameType::Survival;
 
 	TextField::clearFocus();
 	std::string name = Util::stringTrim(levelName);
@@ -177,8 +188,14 @@ void SimpleChooseLevelScreen::buttonClicked( Button* button )
 	hasChosen = true;
 }
 
+void SimpleChooseLevelScreen::goBack()
+{
+	TextField::clearFocus();
+	minecraft->screenChooser.setScreen(SCREEN_SELECTWORLD);
+}
+
 bool SimpleChooseLevelScreen::handleBackEvent(bool isDown) {
 	if (!isDown)
-		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
+		goBack();
 	return true;
 }

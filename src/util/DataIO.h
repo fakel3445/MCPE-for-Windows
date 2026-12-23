@@ -45,6 +45,10 @@ public:
 	virtual long long	readLongLong()	= 0;
 
 	virtual void		readBytes(void* data, int bytes) = 0;
+
+	// How many bytes can still be read; INT_MAX if the stream does not know.
+	// Used to stop reading counts/lengths from damaged or hostile data.
+	virtual int			bytesLeft()		{ return INT_MAX; }
 };
 
 /**

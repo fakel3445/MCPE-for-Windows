@@ -30,3 +30,6 @@ const char* OptionStrings::Game_DifficultyLevel = "game_difficulty";
 const char* OptionStrings::Game_GuiScale = "gfx_guiscale";
 const char* OptionStrings::Graphics_RenderDistance = "gfx_renderdistance";
 const char* OptionStrings::Game_AutoJump = "game_autojump";
+const char* OptionStrings::Graphics_Panorama = "gfx_panorama";
+const char* OptionStrings::Graphics_BeautifulSkies = "gfx_beautiful_skies";
+const char* OptionStrings::Graphics_AnimatedWater = "gfx_animated_water";

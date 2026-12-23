@@ -45,7 +45,10 @@ public:
 	{
 		bitStream->Read(entityId);
 		bitStream->Read(extra);
-		bitStream->Read(numItems);
+		numItems = 0;
+		if (!bitStream->Read(numItems)) numItems = 0;
+		// the inventory has to fit in the packet (5 bytes per stack, armor included)
+		if (numItems < 0 || (numItems + NumArmorItems) > (int)(bitStream->GetNumberOfUnreadBits() / 40)) numItems = 0;
 		items.clear();
         // Inventory, Armor
 		for (int i = 0; i < numItems + NumArmorItems; ++i)

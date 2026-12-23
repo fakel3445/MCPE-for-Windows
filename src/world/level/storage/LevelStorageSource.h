@@ -36,6 +36,8 @@ public:
 
     virtual LevelData* getDataTagFor(const std::string& levelId) = 0;
 	virtual LevelStorage* selectLevel(const std::string& levelId, bool createPlayerDir) = 0;
+	// The folder a level lives in ("" if it is not kept in a folder, e.g. the memory storage of the demo/web build)
+	virtual std::string getLevelPath(const std::string& levelId) { return ""; }
     /**
      * Tests if a levelId can be used to store a level. For example, a levelId
      * can't be called COM1 on Windows systems, because that is a reserved file

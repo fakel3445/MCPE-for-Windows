@@ -24,7 +24,9 @@
 #include "NinecraftApp.h"
 #define MAIN_CLASS NinecraftApp
 
-#ifdef _WIN32
+#ifdef MCPE_WEB
+	#include "main_web.h"
+#elif defined(_WIN32)
 	#include "main_win32.h"
 #endif
 #ifdef ANDROID

@@ -98,6 +98,19 @@ Tile* Tile::lapisOre    = NULL;
 Tile* Tile::lapisBlock	= NULL;
 Tile* Tile::reeds       = NULL;
 Tile* Tile::ladder      = NULL;
+Tile* Tile::rail        = NULL;
+Tile* Tile::redStoneDust = NULL;
+Tile* Tile::lever        = NULL;
+Tile* Tile::pressurePlate_stone = NULL;
+Tile* Tile::pressurePlate_wood  = NULL;
+Tile* Tile::notGate_off  = NULL;
+Tile* Tile::notGate_on   = NULL;
+Tile* Tile::button       = NULL;
+Tile* Tile::diode_off    = NULL;
+Tile* Tile::diode_on     = NULL;
+bool RedStoneDustTile::wiresProvidePower = true;
+Tile* Tile::goldenRail  = NULL;
+Tile* Tile::detectorRail= NULL;
 Tile* Tile::obsidian    = NULL;
 Tile* Tile::tnt         = NULL;
 Tile* Tile::bookshelf	= NULL;
@@ -108,6 +121,7 @@ Tile* Tile::torch       = NULL;
 Tile* Tile::water       = NULL;
 Tile* Tile::lava        = NULL;
 FireTile* Tile::fire    = NULL;
+Tile* Tile::portalTile  = NULL;
 Tile* Tile::invisible_bedrock = NULL;
 Tile* Tile::goldBlock   = NULL;
 Tile* Tile::ironBlock   = NULL;
@@ -152,6 +166,12 @@ Tile* Tile::glowingObsidian = NULL;
 Tile* Tile::stairs_stoneBrickSmooth   = NULL;
 Tile* Tile::netherBrick   = NULL;
 Tile* Tile::netherrack   = NULL;
+Tile* Tile::sponge   = NULL;
+Tile* Tile::pumpkin   = NULL;
+Tile* Tile::litPumpkin   = NULL;
+Tile* Tile::hellRock   = NULL;
+Tile* Tile::hellSand   = NULL;
+Tile* Tile::cake   = NULL;
 Tile* Tile::stairs_netherBricks   = NULL;
 Tile* Tile::stairs_sandStone   = NULL;
 Tile* Tile::quartzBlock   = NULL;
@@ -216,6 +236,20 @@ void Tile::initTiles() {
 	door_wood   = (new DoorTile(64, Material::wood))->init()->setDestroyTime(3.0f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Structures)->setDescriptionId("doorWood");
 	ladder      = (new LadderTile(65, 3 + 5 * 16))->init()->setDestroyTime(0.4f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Structures)->setDescriptionId("ladder");
 
+	rail        = (new RailTile(66, 8 * 16, RailTile::TYPE_RAIL))->init()->setDestroyTime(0.7f)->setSoundType(SOUND_METAL)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("rail");
+	goldenRail  = (new RailTile(27, 11 * 16 + 3, RailTile::TYPE_POWERED))->init()->setDestroyTime(0.7f)->setSoundType(SOUND_METAL)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("goldenRail");
+	detectorRail= (new RailTile(28, 12 * 16 + 3, RailTile::TYPE_DETECTOR))->init()->setDestroyTime(0.7f)->setSoundType(SOUND_METAL)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("detectorRail");
+
+	redStoneDust= (new RedStoneDustTile(55, 10 * 16 + 4))->init()->setDestroyTime(0.0f)->setSoundType(SOUND_NORMAL)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("redstoneDust");
+	lever       = (new LeverTile(69, 6 * 16))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("lever");
+	pressurePlate_stone = (new PressurePlateTile(70, 1, Material::stone, false))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_STONE)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("pressurePlate");
+	pressurePlate_wood  = (new PressurePlateTile(72, 4, Material::wood, true))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("pressurePlate");
+	notGate_off = (new RedStoneTorchTile(75, 7 * 16 + 3, false))->init()->setDestroyTime(0.0f)->setSoundType(SOUND_WOOD)->setDescriptionId("notGate");
+	notGate_on  = (new RedStoneTorchTile(76, 6 * 16 + 3, true))->init()->setDestroyTime(0.0f)->setLightEmission(0.5f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("notGate");
+	button      = (new ButtonTile(77, 1))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_STONE)->setCategory(ItemCategory::Mechanisms)->setDescriptionId("button");
+	diode_off   = (new DiodeTile(93, false))->init()->setDestroyTime(0.0f)->setSoundType(SOUND_WOOD)->setDescriptionId("diode");
+	diode_on    = (new DiodeTile(94, true))->init()->setDestroyTime(0.0f)->setLightEmission(10 / 16.0f)->setSoundType(SOUND_WOOD)->setDescriptionId("diode");
+
 	stairs_stone= (new StairTile(67, stoneBrick))->init()->setCategory(ItemCategory::Structures)->setDescriptionId("stairsStone");
     wallSign    = (new SignTile(68, TileEntityType::Sign, false))->init()->setDestroyTime(1.0f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Decorations)->setDescriptionId("sign");//->sendTileData();
 
@@ -233,8 +267,14 @@ void Tile::initTiles() {
 
 	fence		= (new FenceTile(85, 4))->init()->setDestroyTime(2.0f)->setExplodeable(5)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Structures)->setDescriptionId("fence");
 
-	netherrack = (new Tile(87, 7 + 6 * 16, Material::stone))->init()->setDestroyTime(0.4f)->setSoundType(SOUND_STONE)->setDescriptionId("hellrock");
-	//hellSand = (new HellSandTile(88, 8 + 6 * 16, Material::sand))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_SAND)->setDescriptionId("hellsand");
+	netherrack = (new Tile(87, 7 + 6 * 16, Material::stone))->init()->setDestroyTime(0.4f)->setSoundType(SOUND_STONE)->setCategory(ItemCategory::Structures)->setDescriptionId("hellrock");
+	hellRock = netherrack;
+	hellSand = (new HellSandTile(88, 8 + 6 * 16, Material::sand))->init()->setLightBlock(255)->setDestroyTime(0.5f)->setSoundType(SOUND_SAND)->setCategory(ItemCategory::Structures)->setDescriptionId("hellsand");
+
+	sponge = (new SpongeTile(19, 0 + 3 * 16))->init()->setDestroyTime(0.6f)->setSoundType(SOUND_GRASS)->setCategory(ItemCategory::Structures)->setDescriptionId("sponge");
+	pumpkin = (new PumpkinTile(86, false))->init()->setDestroyTime(1.0f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Structures)->setDescriptionId("pumpkin");
+	litPumpkin = (new PumpkinTile(91, true))->init()->setDestroyTime(1.0f)->setSoundType(SOUND_WOOD)->setLightEmission(1.0f)->setCategory(ItemCategory::Structures)->setDescriptionId("litpumpkin");
+	cake = (new CakeTile(92))->init()->setDestroyTime(0.5f)->setSoundType(SOUND_CLOTH)->setDescriptionId("cake");
 
 	lightGem	= (new LightGemTile(89, 9 + 16 * 6, Material::glass))->init()->setDestroyTime(0.3f)->setCategory(ItemCategory::Structures)->setSoundType(SOUND_GLASS)->setLightEmission(1.0f)->setDescriptionId("lightgem");
 	invisible_bedrock = (new InvisibleTile(95, 0, Material::stone))->init()->setDestroyTime(-1)->setExplodeable(6000000);//->setSoundType(SOUND_SILENT);
@@ -273,6 +313,8 @@ void Tile::initTiles() {
     // Stuff that need to be inited in a specific order (i.e. after the other tiles have been created)
     //
     fire     = (FireTile*) (new FireTile(51, 1 * 16 + 15))->init()->setDestroyTime(0.0f)->setLightEmission(1.0f)->setSoundType(SOUND_WOOD)->setCategory(ItemCategory::Structures)->setDescriptionId("fire");
+	// Nether portal membrane. Not in the creative inventory (see Inventory::setupCreativeItems), it is made by lighting an obsidian frame.
+	portalTile = (new PortalTile(90, 14))->init()->setDestroyTime(-1.0f)->setLightEmission(0.75f)->setSoundType(SOUND_GLASS)->setCategory(ItemCategory::Structures)->setDescriptionId("portal");
 
 	//
     // Special case for certain items since they can have different icons

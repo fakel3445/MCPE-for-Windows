@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <sys/types.h>
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 #include "MoveFolder.h"
 #endif
 
@@ -66,7 +66,7 @@ void ExternalFileLevelStorageSource::addLevelSummaryIfExists(LevelSummaryList& d
 
 void ExternalFileLevelStorageSource::getLevelList(LevelSummaryList& dest)
 {
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_MAC)
 
 	WIN32_FIND_DATAA fileData;
 	HANDLE hFind;
@@ -152,7 +152,7 @@ void ExternalFileLevelStorageSource::renameLevel( const std::string& oldLevelId_
 
 	bool couldRename = false;
 	if (hasTempDirectory() && isTempFile) {
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(MCPE_MAC)
 		std::string newFolder = basePath + "/" + levelId;
 		moveFolder(oldFolder, newFolder);
         couldRename = (_access(newFolder.c_str(), 0) == 0);

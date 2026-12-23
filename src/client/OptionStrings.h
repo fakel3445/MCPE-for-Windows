@@ -7,6 +7,9 @@ public:
     static const char* Multiplayer_ServerVisible;
     
     static const char* Graphics_Fancy;
+    static const char* Graphics_Panorama;
+    static const char* Graphics_BeautifulSkies;
+    static const char* Graphics_AnimatedWater;
     static const char* Graphics_LowQuality;
     
     static const char* Controls_Sensitivity;

@@ -37,8 +37,17 @@ public:
         setFlammable(Tile::bookshelf->id, FLAME_EASY, BURN_MEDIUM);
         setFlammable(Tile::tnt->id, FLAME_MEDIUM, BURN_INSTANT);
         setFlammable(Tile::cloth->id, FLAME_EASY, BURN_EASY);
+        // everything else that is made of wood
+        if (Tile::fence != NULL)       setFlammable(Tile::fence->id, FLAME_HARD, BURN_MEDIUM);
+        if (Tile::fenceGate != NULL)   setFlammable(Tile::fenceGate->id, FLAME_HARD, BURN_MEDIUM);
+        if (Tile::stairs_wood != NULL) setFlammable(Tile::stairs_wood->id, FLAME_HARD, BURN_MEDIUM);
 
-        //setTicking(true); //@fire
+        // fire ages in tick(), the random ticks keep it going in chunks that were loaded from disk
+        setTicking(true);
+    }
+
+    int getRenderLayer() {
+        return Tile::RENDERLAYER_ALPHATEST;
     }
 
     AABB* getAABB(Level* level, int x, int y, int z) {
@@ -70,9 +79,12 @@ public:
     }
 
     void tick(Level* level, int x, int y, int z, Random* random) {
-		return; //@fire
+        // the world is changed by the host only, guests get the result over the network
+        if (level->isClientSide) return;
+        if (level->getTile(x, y, z) != id) return;
 
-        bool infiniBurn = false;//level->getTile(x, y - 1, z) == Tile::hellRock->id;
+        // netherrack burns for ever
+        bool infiniBurn = level->getTile(x, y - 1, z) == Tile::hellRock->id;
 
         int age = level->getData(x, y, z);
         if (age < 15) {
@@ -148,7 +160,6 @@ public:
     }
 
     void neighborChanged(Level* level, int x, int y, int z, int type) {
-		return; //@fire
         if (!level->isSolidBlockingTile(x, y - 1, z) && !isValidFireLocation(level, x, y, z)) {
             level->setTile(x, y, z, 0);
             return;
@@ -156,7 +167,6 @@ public:
     }
 
     void onPlace(Level* level, int x, int y, int z) {
-		return; //@fire
         if (!level->isSolidBlockingTile(x, y - 1, z) && !isValidFireLocation(level, x, y, z)) {
             level->setTile(x, y, z, 0);
             return;
@@ -169,8 +179,6 @@ public:
     }
 
     void ignite(Level* level, int x, int y, int z) {
-		return; //@fire
-
         bool lit = false;
         if (!lit) lit = tryIgnite(level, x, y + 1, z);
         if (!lit) lit = tryIgnite(level, x - 1, y, z);
@@ -184,8 +192,6 @@ public:
     }
 
     void animateTick(Level* level, int x, int y, int z, Random* random) {
-		return; //@fire
-
         //if (random.nextInt(24) == 0) {
         //    level->playSound(x + 0.5f, y + 0.5f, z + 0.5f, "fire.fire", 1 + random.nextFloat(), random.nextFloat() * 0.7f + 0.3f);
         //}
@@ -248,8 +254,6 @@ private:
     }
 
     void checkBurn(Level* level, int x, int y, int z, int chance, Random* random) {
-        return; //@fire
-
 		int odds = burnOdds[level->getTile(x, y, z)];
         if (random->nextInt(chance) < odds) {
             bool wasTnt = level->getTile(x, y, z) == Tile::tnt->id;
@@ -259,14 +263,13 @@ private:
                 level->setTile(x, y, z, 0);
             }
             if (wasTnt) {
-                Tile::tnt->destroy(level, x, y, z, 0);
+                // data 1 = the TNT is lit, it does not just disappear
+                Tile::tnt->destroy(level, x, y, z, 1);
             }
         }
     }
 
     bool isValidFireLocation(Level* level, int x, int y, int z) {
-		return false; //@fire
-
         if (canBurn(level, x + 1, y, z)) return true;
         if (canBurn(level, x - 1, y, z)) return true;
         if (canBurn(level, x, y - 1, z)) return true;
@@ -278,8 +281,6 @@ private:
     }
 
     int getFireOdds(Level* level, int x, int y, int z) {
-        return 0; //@fire
-
 		int odds = 0;
         if (!level->isEmptyTile(x, y, z)) return 0;
 
@@ -294,8 +295,6 @@ private:
     }
 
 	bool tryIgnite(Level* level, int x, int y, int z) {
-        return false; //@fire
-
 		int t = level->getTile(x, y, z);
         if (t == Tile::fire->id) return true;
         if (t == 0) {

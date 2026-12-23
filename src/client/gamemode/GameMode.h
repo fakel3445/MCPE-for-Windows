@@ -11,6 +11,10 @@ class Level;
 class Player;
 class Abilities;
 
+void gm_forgetPlacement(int x, int y, int z);
+void gm_hostBlock(Minecraft* mc, int x, int y, int z, int tile);
+void gm_clearPlacements();
+
 class GameMode
 {
 protected:

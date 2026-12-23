@@ -3,6 +3,7 @@
 #include "LiquidMaterial.h"
 #include "DecorationMaterial.h"
 #include "WebMaterial.h"
+#include "PortalMaterial.h"
 #include <cstdlib>
 
 const Material* Material::air		= NULL;
@@ -60,7 +61,7 @@ void Material::initMaterials()
 	cactus    = (new Material())->neverBuildable();
 	clay      = new Material();
 	vegetable = new Material();
-	portal    = new Material();
+	portal    = (new PortalMaterial())->neverBuildable();
 	cake      = new Material();
 	web       = (new WebMaterial());
 }

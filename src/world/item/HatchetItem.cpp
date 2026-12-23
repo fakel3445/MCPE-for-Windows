@@ -12,8 +12,8 @@ HatchetItem::HatchetItem( int id, const Tier& tier ) :   super(id, 3, tier)
 	d.push_back(Tile::chest);
 	d.push_back(Tile::stoneSlab);
 	d.push_back(Tile::stoneSlabHalf);
-	//d.push_back(Tile::pumpkin);
-	//d.push_back(Tile::litPumpkin);
+	d.push_back(Tile::pumpkin);
+	d.push_back(Tile::litPumpkin);
 
 	setTiles(d);
 }

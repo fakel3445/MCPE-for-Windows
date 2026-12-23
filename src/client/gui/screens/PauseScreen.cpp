@@ -1,128 +1,86 @@
 #include "PauseScreen.h"
 #include "../../../locale/I18n.h"
 #include "StartMenuScreen.h"
-#include "../components/ImageButton.h"
+#include "OptionsScreen.h"
+#include "../Font.h"
 #include "../../Minecraft.h"
 #include "../../../util/Mth.h"
 #include "../../../network/RakNetInstance.h"
 #include "../../../network/ServerSideNetworkHandler.h"
+#include "../../../world/level/Level.h"
+#include "../../../world/entity/player/Player.h"
 
 PauseScreen::PauseScreen(bool wasBackPaused)
-:	saveStep(0),
-	visibleTime(0),
-	bContinue(0),
-	bQuit(0),
-	bQuitAndSaveLocally(0),
-	bServerVisibility(0),
-//	bThirdPerson(0),
+:	visibleTime(0),
 	wasBackPaused(wasBackPaused),
-	bSound(&Options::Option::SOUND, 1, 0),
-	bThirdPerson(&Options::Option::THIRD_PERSON),
-    bHideGui(&Options::Option::HIDE_GUI)
+	bContinue(1, I18n::get("pause.backToGame")),
+	bOptions(2, I18n::get("options.title")),
+	bQuit(3, I18n::get("pause.quitToTitle")),
+	bExtra(4, ""),
+	extra(EXTRA_NONE),
+	colX(16), colW(125), btnH(22), stride(28), titleY(30), listX(179), listY(16), listW(125), listH(100)
 {
-	ImageDef def;
-	def.setSrc(IntRectangle(160, 144, 39, 31));
-	def.name = "gui/touchgui.png";
-	IntRectangle& defSrc = *def.getSrc();
-
-	def.width = defSrc.w * 0.666667f;
-	def.height = defSrc.h * 0.666667f;
-
-	bSound.setImageDef(def, true);
-	defSrc.y += defSrc.h;
-	bThirdPerson.setImageDef(def, true);
-    bHideGui.setImageDef(def, true);
-	//void setImageDef(ImageDef& imageDef, bool setButtonSize);
 }
 
 PauseScreen::~PauseScreen() {
-	delete bContinue;
-	delete bQuit;
-	delete bQuitAndSaveLocally;
-	delete bServerVisibility;
-//	delete bThirdPerson;
 }
 
 void PauseScreen::init() {
-	if (minecraft->useTouchscreen()) {
-		bContinue = new Touch::TButton(1, I18n::get("pause.backToGame"));
-		bQuit = new Touch::TButton(2, I18n::get("pause.quitToTitle"));
-		bQuitAndSaveLocally = new Touch::TButton(3, I18n::get("pause.quitAndCopy"));
-		bServerVisibility = new Touch::TButton(4, "");
-//		bThirdPerson = new Touch::TButton(5, "Toggle 3:rd person view");
-	} else {
-		bContinue = new Button(1, I18n::get("pause.backToGame"));
-		bQuit = new Button(2, I18n::get("pause.quitToTitle"));
-		bQuitAndSaveLocally = new Button(3, I18n::get("pause.quitAndCopy"));
-		bServerVisibility = new Button(4, "");
-//		bThirdPerson = new Button(5, "Toggle 3:rd person view");
-	}
+	buttons.push_back(&bContinue);
+	buttons.push_back(&bOptions);
+	buttons.push_back(&bQuit);
+	tabButtons.push_back(&bContinue);
+	tabButtons.push_back(&bOptions);
+	tabButtons.push_back(&bQuit);
 
-	buttons.push_back(bContinue);
-	buttons.push_back(bQuit);
-
-	bSound.updateImage(&minecraft->options);
-	bThirdPerson.updateImage(&minecraft->options);
-	bHideGui.updateImage(&minecraft->options);
-	buttons.push_back(&bSound);
-	buttons.push_back(&bThirdPerson);
-    //buttons.push_back(&bHideGui);
-
-	// If Back wasn't pressed, set up additional items (more than Quit to menu
-	// and Back to game) here
-    
-    #if !defined(APPLE_DEMO_PROMOTION) && !defined(RPI)
-	if (true || !wasBackPaused) {
-		if (minecraft->raknetInstance) {
-			if (minecraft->raknetInstance->isServer()) {
-				updateServerVisibilityText();
-				buttons.push_back(bServerVisibility);
-			}
-			else {
-                #if !defined(DEMO_MODE)
-                buttons.push_back(bQuitAndSaveLocally);
-				#endif
-			}
+	// additional item: server visibility (host) or copying the map (guest)
+	extra = EXTRA_NONE;
+	#if !defined(APPLE_DEMO_PROMOTION) && !defined(RPI)
+	if (minecraft->raknetInstance) {
+		if (minecraft->raknetInstance->isServer()) {
+			extra = EXTRA_VISIBILITY;
+			updateServerVisibilityText();
+		} else {
+			#if !defined(DEMO_MODE)
+			extra = EXTRA_COPY;
+			bExtra.msg = I18n::get("pause.quitAndCopy");
+			#endif
 		}
 	}
-    #endif
-//	buttons.push_back(bThirdPerson);
-
-	for (unsigned int i = 0; i < buttons.size(); ++i) {
-		if (buttons[i] == &bSound) continue;
-		if (buttons[i] == &bThirdPerson) continue;
-		if (buttons[i] == &bHideGui) continue;
-		tabButtons.push_back(buttons[i]);
+	#endif
+	if (extra != EXTRA_NONE) {
+		buttons.push_back(&bExtra);
+		tabButtons.push_back(&bExtra);
 	}
 }
 
 void PauseScreen::setupPositions() {
-    saveStep = 0;
-	int yBase = 16;
+	const float k = Ui072::k(width);
+	colW = (int)(125 * k);
+	btnH = (int)(22 * k);
+	stride = (int)(28 * k);
+	colX = (int)(16 * k);
+	titleY = (int)(height * 30 / 157);
+	int top = (int)(height * 42 / 157);
+	if (top < titleY + 8) top = titleY + 8;
+	const int rows = extra == EXTRA_NONE ? 3 : 4;
+	if (top + stride * (rows - 1) + btnH > height - 18) {
+		top = height - 18 - stride * (rows - 1) - btnH;
+		if (top < titleY + 8) top = titleY + 8;
+	}
 
-	bContinue->width = bQuit->width = /*bThirdPerson->w =*/ 160;
-	bQuitAndSaveLocally->width = bServerVisibility->width = 160;
+	Btn072* col[4] = { &bContinue, &bOptions, &bQuit, &bExtra };
+	for (int i = 0; i < 4; ++i) {
+		col[i]->x = colX;
+		col[i]->y = top + i * stride;
+		col[i]->width = colW;
+		col[i]->height = btnH;
+	}
 
-	bContinue->x = (width - bContinue->width) / 2;
-	bContinue->y = yBase + 32 * 1;
-
-	bQuit->x = (width - bQuit->width) / 2;
-	bQuit->y = yBase + 32 * 2;
-
-#if APPLE_DEMO_PROMOTION
-    bQuit->y += 16;
-#endif
-    
-	bQuitAndSaveLocally->x = bServerVisibility->x = (width - bQuitAndSaveLocally->width) / 2;
-	bQuitAndSaveLocally->y = bServerVisibility->y = yBase + 32 * 3;
-
-	bSound.y = bThirdPerson.y = 8;
-	bSound.x = 4;
-	bThirdPerson.x = bSound.x + 4 + bSound.width;
-	bHideGui.x = bThirdPerson.x + 4 + bThirdPerson.width;
-
-	//bThirdPerson->x = (width - bThirdPerson->w) / 2;
-	//bThirdPerson->y = yBase + 32 * 4;
+	listW = colW;
+	listX = width - colX - listW;
+	listY = (int)(16 * k);
+	listH = height - listY - (int)(19 * k);
 }
 
 void PauseScreen::tick() {
@@ -133,58 +91,61 @@ void PauseScreen::tick() {
 void PauseScreen::render(int xm, int ym, float a) {
 	renderBackground();
 
-	//bool isSaving = !minecraft->level.pauseSave(saveStep++);
-	//if (isSaving || visibleTime < 20) {
-	//	float col = ((visibleTime % 10) + a) / 10.0f;
-	//	col = Mth::sin(col * Mth::PI * 2) * 0.2f + 0.8f;
-	//	int br = (int) (255 * col);
+	Ui072& ui = Ui072::g();
+	ui.textCentered(minecraft, "Game menu", colX + colW / 2, titleY, Ui072::TEXT);
 
-	//	drawString(font, "Saving level..", 8, height - 16, br << 16 | br << 8 | br);
-	//}
-
-	drawCenteredString(font, "Game menu", width / 2, 24, 0xffffff);
+	// list of players
+	fill(listX, listY, listX + listW, listY + listH, 0x60000000);
+	fill(listX, listY, listX + listW, listY + 1, 0x80101010);
+	fill(listX, listY + listH - 1, listX + listW, listY + listH, 0x80101010);
+	fill(listX, listY, listX + 1, listY + listH, 0x80101010);
+	fill(listX + listW - 1, listY, listX + listW, listY + listH, 0x80101010);
+	const int rowH = (int)(14 * Ui072::k(width));
+	int row = 0;
+	if (minecraft->level) {
+		const PlayerList& players = minecraft->level->players;
+		for (size_t i = 0; i < players.size(); ++i) {
+			Player* p = players[i];
+			if (!p || p->name.empty()) continue;
+			const int ry = listY + 1 + row * rowH;
+			if (ry + rowH > listY + listH) break;
+			ui.text(minecraft, Ui072::fit(minecraft, p->name, listW - 8), listX + 4, ry + rowH / 2, 0xffa0a0a0);
+			fill(listX + 1, ry + rowH - 1, listX + listW - 1, ry + rowH, 0x60101010);
+			++row;
+		}
+	}
 
 	super::render(xm, ym, a);
 }
 
 void PauseScreen::buttonClicked(Button* button) {
-	if (button->id == bContinue->id) {
+	if (button == &bContinue) {
 		minecraft->setScreen(NULL);
-		//minecraft->grabMouse();
-	}
-    if (button->id == bQuit->id) {
+	} else if (button == &bOptions) {
+		minecraft->setScreen(new OptionsScreen(true));
+	} else if (button == &bQuit) {
 		minecraft->leaveGame();
-    }
-	if (button->id == bQuitAndSaveLocally->id) {
-		minecraft->leaveGame(true);
-	}
-
-	if (button->id == bServerVisibility->id) {
-		if (minecraft->raknetInstance && minecraft->netCallback && minecraft->raknetInstance->isServer()) {
-			ServerSideNetworkHandler* ss = (ServerSideNetworkHandler*) minecraft->netCallback;
-			bool allows = !ss->allowsIncomingConnections();
-			ss->allowIncomingConnections(allows);
-
-			updateServerVisibilityText();
+	} else if (button == &bExtra) {
+		if (extra == EXTRA_COPY) {
+			minecraft->leaveGame(true);
+		} else if (extra == EXTRA_VISIBILITY) {
+			if (minecraft->raknetInstance && minecraft->netCallback && minecraft->raknetInstance->isServer()) {
+				ServerSideNetworkHandler* ss = (ServerSideNetworkHandler*) minecraft->netCallback;
+				bool allows = !ss->allowsIncomingConnections();
+				ss->allowIncomingConnections(allows);
+				updateServerVisibilityText();
+			}
 		}
 	}
-
-	if (button->id == OptionButton::ButtonId) {
-		((OptionButton*)button)->toggle(&minecraft->options);
-	}
-
-	//if (button->id == bThirdPerson->id) {
-	//	minecraft->options.thirdPersonView = !minecraft->options.thirdPersonView;
-	//}
 }
 
 void PauseScreen::updateServerVisibilityText()
 {
-	if (!minecraft->raknetInstance || !minecraft->raknetInstance->isServer())
+	if (!minecraft->raknetInstance || !minecraft->raknetInstance->isServer() || !minecraft->netCallback)
 		return;
 
 	ServerSideNetworkHandler* ss = (ServerSideNetworkHandler*) minecraft->netCallback;
-	bServerVisibility->msg = ss->allowsIncomingConnections()?
+	bExtra.msg = ss->allowsIncomingConnections()?
 		"Server is visible"
 	:   "Server is invisible";
 }

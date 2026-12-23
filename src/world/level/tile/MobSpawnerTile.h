@@ -2,8 +2,9 @@
 #define NET_MINECRAFT_WORLD_LEVEL_TILE__MobSpawnerTile_H__
 
 #include "EntityTile.h"
+#include <string>
 
-// data: 0 = empty, 1..8 = what it spawns (see MobSpawnerTileEntity::mobTypeFor)
+// data: 0 = empty, 1..9 = what it spawns (see MobSpawnerTileEntity::mobTypeFor)
 class MobSpawnerTile: public EntityTile
 {
 	typedef EntityTile super;
@@ -12,6 +13,7 @@ public:
 
 	TileEntity* newTileEntity();
 	bool use(Level* level, int x, int y, int z, Player* player);
+	static std::string describe(int kind, int boost);
 	bool isSolidRender() { return false; }
 	int getRenderLayer() { return Tile::RENDERLAYER_ALPHATEST; }
 	int getResource(int data, Random* random) { return 0; }

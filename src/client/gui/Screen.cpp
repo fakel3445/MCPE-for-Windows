@@ -1,4 +1,8 @@
 #include "Screen.h"
+#include <cstdio>
+#include "../../util/Mth.h"
+#include "../../platform/time.h"
+#include "../renderer/gles.h"
 #include "components/Button.h"
 #include "components/TextBox.h"
 #include "../Minecraft.h"
@@ -118,8 +122,81 @@ void Screen::renderBackground( int vo )
 	}
 }
 
+// The menu background: a cube made of gui/background/panorama_0..5.png (front, right, back, left, top, bottom)
+// seen from its centre, slowly turning.
+bool Screen::drawPanoramaCube(Minecraft* minecraft)
+{
+	if (!minecraft || minecraft->width <= 0 || minecraft->height <= 0) return false;
+	Tesselator& t = Tesselator::instance;
+
+	glDisable2(GL_FOG);
+	glDisable2(GL_DEPTH_TEST);
+	glColor4f2(1, 1, 1, 1);
+
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix2();
+	glLoadIdentity2();
+	gluPerspective(80.0f, minecraft->width / (float) minecraft->height, 0.05f, 10.0f);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix2();
+	glLoadIdentity2();
+	glRotatef2(180, 1, 0, 0);
+
+	const float timer = getTimeS() * 20.0f; // like game ticks
+	glRotatef2(Mth::sin(timer / 400.0f) * 25.0f + 20.0f, 1, 0, 0);
+	glRotatef2(-timer * 0.1f, 0, 1, 0);
+
+	const float e = 1.0f / 256.0f; // keep away from the edges of the pictures
+	for (int face = 0; face < 6; ++face) {
+		glPushMatrix2();
+		if (face == 1) glRotatef2(90, 0, 1, 0);
+		if (face == 2) glRotatef2(180, 0, 1, 0);
+		if (face == 3) glRotatef2(-90, 0, 1, 0);
+		if (face == 4) glRotatef2(90, 1, 0, 0);
+		if (face == 5) glRotatef2(-90, 1, 0, 0);
+
+		char name[48];
+		sprintf(name, "gui/background/panorama_%d.png", face);
+		minecraft->textures->loadAndBindTexture(name);
+		// smooth, without seams between the faces of the cube
+		glTexParameteri2(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri2(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri2(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri2(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+		t.begin();
+		t.color(1.0f, 1.0f, 1.0f, 1.0f);
+		// counter-clockwise as seen from inside the cube, so it is drawn with or without back-face culling
+		t.vertexUV(-1,  1, 1, 0 + e, 1 - e);
+		t.vertexUV( 1,  1, 1, 1 - e, 1 - e);
+		t.vertexUV( 1, -1, 1, 1 - e, 0 + e);
+		t.vertexUV(-1, -1, 1, 0 + e, 0 + e);
+		t.draw();
+		glPopMatrix2();
+	}
+
+	glPopMatrix2();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix2();
+	glMatrixMode(GL_MODELVIEW);
+
+	glEnable2(GL_DEPTH_TEST);
+	return true;
+}
+
+bool Screen::renderPanorama()
+{
+	if (!drawPanoramaCube(minecraft)) return false;
+	// a little darker, so that the buttons and the texts can be read
+	fillGradient(0, 0, width, height, 0x50000000, 0x70000000);
+	return true;
+}
+
 void Screen::renderDirtBackground( int vo )
 {
+	if (minecraft->options.panorama && !minecraft->isLevelGenerated() && renderPanorama())
+		return;
+
 	//glDisable2(GL_LIGHTING);
 	glDisable2(GL_FOG);
 	Tesselator& t = Tesselator::instance;
@@ -206,7 +283,7 @@ void Screen::mouseClicked( int x, int y, int buttonNum )
                 //LOGI("Hit-test successful: %p\n", button);
 				clickedButton = button;
 /*
-#if !defined(ANDROID) && !defined(__APPLE__) //if (!minecraft->isTouchscreen()) {
+#if !defined(ANDROID) && !(defined(__APPLE__) && !defined(MCPE_MAC)) //if (!minecraft->isTouchscreen()) {
 					minecraft->soundEngine->playUI("random.click", 1, 1);
 					buttonClicked(button);
 #endif }

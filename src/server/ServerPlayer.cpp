@@ -33,6 +33,7 @@ ServerPlayer::ServerPlayer( Minecraft* minecraft, Level* level )
 }
 
 ServerPlayer::~ServerPlayer() {
+	_chestTicket.n = 0; _chestTicket.level = NULL; // the level may be gone already; the guest's disconnect closed the lid
 	setContainerMenu(NULL);
 }
 
@@ -82,7 +83,9 @@ void ServerPlayer::hurtArmor(int dmg) {
 
 void ServerPlayer::openContainer( ChestTileEntity* container) {
 	LOGI("Client is opening a container\n");
+	releaseChest();
 	nextContainerCounter();
+	ChestTile::acquireOpen(container, _chestTicket); // the lid opens for everybody
 	ChestTileEntity* other = ChestTile::findPartnerEntity(container);
 	if (other) {
 		// large chest: both halves in a fixed order (by x, then z)
@@ -100,6 +103,7 @@ void ServerPlayer::openContainer( ChestTileEntity* container) {
 
 void ServerPlayer::openFurnace( FurnaceTileEntity* furnace ) {
 	LOGI("Client is opening a furnace\n");
+	releaseChest();
 	nextContainerCounter();
 	ContainerOpenPacket packet(_containerCounter, ContainerType::FURNACE, furnace->getName(), furnace->getContainerSize());
 	_mc->raknetInstance->send(owner, packet);
@@ -117,7 +121,12 @@ void ServerPlayer::doCloseContainer() {
 	if (!containerMenu) {
 		LOGE("Container is missing @ doCloseContainer!\n");
 	}
+	releaseChest();
 	setContainerMenu(NULL);
+}
+
+void ServerPlayer::releaseChest() {
+	ChestTile::releaseOpen(_chestTicket);
 }
 
 bool ServerPlayer::hasResource( int id ) {

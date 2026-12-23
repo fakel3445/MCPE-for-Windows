@@ -11,11 +11,16 @@
 #include <cstdlib>
 #include <cctype>
 
-#ifdef WIN32
+#if defined(WIN32) && !defined(MCPE_WEB)
+#ifdef MCPE_MAC
+#include "../../platform/mac/GsCompat.h"
+#include "../../platform/mac/MacHost.h"
+#else
 #include <windows.h>
 #include <wininet.h>
-#include "PngUtil.h"
 #pragma comment(lib, "wininet.lib")
+#endif
+#include "PngUtil.h"
 
 // Cookie solved from the host's "aes.js" browser check (sent as "Cookie: __test=..."); shared with GamespaceWinHttp.cpp
 std::string gsCookie;
@@ -35,9 +40,9 @@ enum Op { OP_LOGIN, OP_REGISTER, OP_SYNC, OP_UPLOAD, OP_DOWNLOAD, OP_REFRESH, OP
 struct Task {
 	Op op;
 	std::string user, pass;
-	std::string worldsDir, shotsDir;
+	std::string worldsDir, shotsDir, photosDir;
 	bool levelOpen;
-	bool shots;                 // include screenshots in sync / upload all / download all
+	bool shots;                 // include screenshots and camera photos in sync / upload all / download all
 	std::vector<GsItem> sel;    // OP_TRANSFER: the chosen items
 	bool selUp;
 	bool playing;               // OP_PING: a world is open right now
@@ -138,6 +143,10 @@ std::string toStr(unsigned int v) { char b[32]; sprintf(b, "%u", v); return b; }
 
 // File names on this PC are in the Windows ANSI code page (cp1251 for Russian); the server stores UTF-8.
 std::string convertString(const std::string& in, UINT from, UINT to) {
+#ifdef MCPE_MAC
+	(void)from; (void)to;
+	return in; // Mac file names are UTF-8 already
+#else
 	if (in.empty()) return in;
 	int wn = MultiByteToWideChar(from, 0, in.data(), (int)in.size(), NULL, 0);
 	if (wn <= 0) return in;
@@ -148,10 +157,31 @@ std::string convertString(const std::string& in, UINT from, UINT to) {
 	std::string out((size_t)n, '\0');
 	WideCharToMultiByte(to, 0, w.data(), wn, &out[0], n, NULL, NULL);
 	return out;
+#endif
 }
 std::string acpToUtf8(const std::string& s) { return convertString(s, CP_ACP, CP_UTF8); }
 std::string utf8ToAcp(const std::string& s) { return convertString(s, CP_UTF8, CP_ACP); }
 
+#ifdef MCPE_MAC
+// ---------- HTTP (NSURLConnection, see platform/mac/MacHttp.m) ----------
+bool httpRequest(const std::string& url, const std::string* body, const char* contentType, std::string& out, std::string& err) {
+	out.clear();
+	const std::string cookie = gsCookie.empty() ? std::string() : "__test=" + gsCookie;
+	char* data = NULL;
+	int len = 0, code = 0;
+	const int status = macHttpRequest(url.c_str(), body ? body->data() : NULL, body ? (int)body->size() : 0,
+		contentType, cookie.c_str(), &data, &len, &code);
+	if (data) { out.assign(data, len); free(data); }
+	if (status == 200) return true;
+	if (status) err = "http" + toStr((unsigned int)status);
+	else {
+		g_lastWinErr = (DWORD)code;
+		err = (code <= -1200 && code >= -1206) ? "ssl" : "net"; // NSURLError secure connection codes
+	}
+	logLine("Mac " + url + " -> " + err + " " + toStr((unsigned int)code));
+	return false;
+}
+#else
 // ---------- HTTP (WinINet) ----------
 bool httpOnce(DWORD accessType, const std::string& url, const std::string* body, const char* contentType, std::string& out, std::string& err) {
 	out.clear();
@@ -242,6 +272,8 @@ bool httpRequest(const std::string& url, const std::string* body, const char* co
 	}
 	return false;
 }
+
+#endif // MCPE_MAC
 
 std::string fromHex(const std::string& h) {
 	std::string o;
@@ -369,11 +401,24 @@ void unixToFileTime(unsigned int u, FILETIME& ft) {
 }
 
 struct FileEntry { std::string name; unsigned int mtime; };
+#ifdef MCPE_MAC
+typedef GsFind* GS_FIND_T;
+#define FindFirstFileA gsFindFirst
+#define FindNextFileA gsFindNext
+#define FindClose gsFindClose
+#define GS_FIND_NONE GS_FIND_INVALID
+#else
+typedef HANDLE GS_FIND_T;
+#define GS_FIND_NONE INVALID_HANDLE_VALUE
+#endif
+
+// folder of the Nether inside a world folder; its files travel in the world container as "DIM-1/<name>"
+const char* const NETHER_DIR = "DIM-1";
 
 void listFiles(const std::string& dir, std::vector<FileEntry>& out) {
 	WIN32_FIND_DATAA fd;
-	HANDLE h = FindFirstFileA((dir + "/*").c_str(), &fd);
-	if (h == INVALID_HANDLE_VALUE) return;
+	GS_FIND_T h = FindFirstFileA((dir + "/*").c_str(), &fd);
+	if (h == GS_FIND_NONE) return;
 	do {
 		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
 		FileEntry e; e.name = fd.cFileName; e.mtime = fileTimeToUnix(fd.ftLastWriteTime);
@@ -384,8 +429,8 @@ void listFiles(const std::string& dir, std::vector<FileEntry>& out) {
 
 void listWorlds(const std::string& worldsDir, std::vector<LocalWorld>& out) {
 	WIN32_FIND_DATAA fd;
-	HANDLE h = FindFirstFileA((worldsDir + "/*").c_str(), &fd);
-	if (h == INVALID_HANDLE_VALUE) return;
+	GS_FIND_T h = FindFirstFileA((worldsDir + "/*").c_str(), &fd);
+	if (h == GS_FIND_NONE) return;
 	do {
 		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
 		std::string id = fd.cFileName;
@@ -398,6 +443,10 @@ void listWorlds(const std::string& worldsDir, std::vector<LocalWorld>& out) {
 			if (files[i].mtime > m) m = files[i].mtime;
 		}
 		if (!hasLevel) continue;
+		// the Nether (<world>/DIM-1) is part of the world: changes there count as changes of the world
+		std::vector<FileEntry> nether;
+		listFiles(worldsDir + "/" + id + "/" + NETHER_DIR, nether);
+		for (size_t i = 0; i < nether.size(); ++i) if (nether[i].mtime > m) m = nether[i].mtime;
 		LocalWorld w; w.id = id; w.mtime = m;
 		out.push_back(w);
 	} while (FindNextFileA(h, &fd));
@@ -416,24 +465,13 @@ bool readFile(const std::string& path, std::string& out) {
 	return true;
 }
 
-// ---------- container "GSW1" ----------
-// "GSW1" | u32 fileCount | per file: u16 nameLen, name, u32 rawLen, u32 packedLen, packed
-// packed = zero run-length coding: a 0 byte is followed by the run length (1..255)
+// ---------- container "GSW2" (and the old "GSW1") ----------
+// "GSW2" | u32 fileCount | per file: u16 nameLen, name, u32 rawLen, u32 packedLen, packed
+// GSW2: packed = LZ blocks (see lzCompress); GSW1 (still read): zero run-length coding, a 0 byte is followed by the run length
+// (a world with its Nether is ~15 MB with GSW1 and does not fit into the 8 MB of a blob; with GSW2 it is a fraction of that)
 void put32(std::string& s, unsigned int v) { for (int i = 0; i < 4; ++i) s += (char)((v >> (8 * i)) & 255); }
 void put16(std::string& s, unsigned int v) { s += (char)(v & 255); s += (char)((v >> 8) & 255); }
 unsigned int get32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned int)p[3] << 24); }
-
-void rleEncode(const std::string& in, std::string& out) {
-	size_t i = 0;
-	while (i < in.size()) {
-		if (in[i] == 0) {
-			size_t run = 1;
-			while (i + run < in.size() && in[i + run] == 0 && run < 255) ++run;
-			out += (char)0; out += (char)run;
-			i += run;
-		} else out += in[i++];
-	}
-}
 
 bool rleDecode(const unsigned char* p, size_t n, size_t rawLen, std::string& out) {
 	out.clear();
@@ -450,21 +488,117 @@ bool rleDecode(const unsigned char* p, size_t n, size_t rawLen, std::string& out
 	return out.size() == rawLen;
 }
 
-bool packWorld(const std::string& dir, std::string& blob) {
-	std::vector<FileEntry> files;
+// LZ77 with a 64 KB window in the style of LZ4: no dependencies, fast, and chunk data (long runs, repeated light values) packs very well.
+// A sequence is: token (high nibble = number of literals, low nibble = match length - 4; 15 = "more bytes follow", each 255 adds on),
+// the literals, u16 offset, the rest of the match length. The last sequence has literals only.
+unsigned int lzRead32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned int)p[3] << 24); }
+
+void lzPutLength(std::string& out, size_t v) {	// v = what does not fit into the nibble
+	while (v >= 255) { out += (char)255; v -= 255; }
+	out += (char)v;
+}
+
+void lzSequence(std::string& out, const unsigned char* lit, size_t litLen, size_t offset, size_t matchLen) {
+	size_t m = matchLen ? matchLen - 4 : 0;
+	out += (char)(((litLen >= 15 ? 15 : litLen) << 4) | (matchLen ? (m >= 15 ? 15 : m) : 0));
+	if (litLen >= 15) lzPutLength(out, litLen - 15);
+	out.append((const char*)lit, litLen);
+	if (matchLen) {
+		out += (char)(offset & 255); out += (char)((offset >> 8) & 255);
+		if (m >= 15) lzPutLength(out, m - 15);
+	}
+}
+
+void lzCompress(const std::string& in, std::string& out) {
+	out.clear();
+	const unsigned char* src = (const unsigned char*)in.data();
+	const size_t n = in.size();
+	std::vector<int> table(1 << 16, -1);
+	size_t anchor = 0, i = 0;
+	while (i + 4 <= n) {
+		unsigned int v = lzRead32(src + i);
+		unsigned int h = (v * 2654435761u) >> 16;
+		int ref = table[h];
+		table[h] = (int)i;
+		if (ref >= 0 && i - (size_t)ref <= 65535 && lzRead32(src + ref) == v) {
+			size_t len = 4;
+			while (i + len < n && src[(size_t)ref + len] == src[i + len]) ++len;
+			lzSequence(out, src + anchor, i - anchor, i - (size_t)ref, len);
+			// remember a few positions inside the match, so that what follows can refer to it
+			for (size_t k = i + 1; k < i + len && k + 4 <= n && k < i + 8; ++k) table[(lzRead32(src + k) * 2654435761u) >> 16] = (int)k;
+			i += len;
+			anchor = i;
+		} else ++i;
+	}
+	lzSequence(out, src + anchor, n - anchor, 0, 0);
+}
+
+bool lzReadLength(const unsigned char* p, size_t n, size_t& ip, size_t& v, size_t limit) {
+	unsigned char b;
+	do {
+		if (ip >= n) return false;
+		b = p[ip++];
+		v += b;
+		if (v > limit) return false;
+	} while (b == 255);
+	return true;
+}
+
+// rawLen: the size the data must have (a damaged blob can claim anything, so every step is checked against it)
+bool lzDecompress(const unsigned char* p, size_t n, size_t rawLen, std::string& out) {
+	out.clear();
+	out.reserve(rawLen);
+	size_t ip = 0;
+	while (ip < n) {
+		unsigned int token = p[ip++];
+		size_t lit = token >> 4;
+		if (lit == 15 && !lzReadLength(p, n, ip, lit, rawLen)) return false;
+		if (lit > n - ip || lit > rawLen - out.size()) return false;
+		out.append((const char*)p + ip, lit);
+		ip += lit;
+		if (ip >= n) break;							// the last sequence has no match
+		if (n - ip < 2) return false;
+		size_t offset = p[ip] | (p[ip + 1] << 8);
+		ip += 2;
+		size_t len = token & 15;
+		if (len == 15 && !lzReadLength(p, n, ip, len, rawLen)) return false;
+		len += 4;
+		if (offset == 0 || offset > out.size() || len > rawLen - out.size()) return false;
+		size_t from = out.size() - offset;
+		for (size_t k = 0; k < len; ++k) out += out[from + k];	// (may overlap: that is how runs are coded)
+	}
+	return out.size() == rawLen;
+}
+
+bool packFile(std::string& blob, const std::string& path, const std::string& name) {
+	std::string raw, packed;
+	if (!readFile(path, raw)) return false;
+	lzCompress(raw, packed);
+	put16(blob, (unsigned int)name.size());
+	blob += name;
+	put32(blob, (unsigned int)raw.size());
+	put32(blob, (unsigned int)packed.size());
+	blob += packed;
+	return true;
+}
+
+// withNether: the files of <dir>/DIM-1 go into the same container (name "DIM-1/<file>")
+bool packWorld(const std::string& dir, std::string& blob, bool withNether) {
+	std::vector<FileEntry> files, nether;
 	listFiles(dir, files);
-	blob = "GSW1";
-	put32(blob, (unsigned int)files.size());
+	if (withNether) {
+		listFiles(dir + "/" + NETHER_DIR, nether);
+		if (files.size() + nether.size() > 64) nether.clear(); // the container holds at most 64 files
+	}
+	blob = "GSW2";
+	put32(blob, (unsigned int)(files.size() + nether.size()));
 	for (size_t i = 0; i < files.size(); ++i) {
-		std::string raw, packed;
-		if (!readFile(dir + "/" + files[i].name, raw)) return false;
-		rleEncode(raw, packed);
-		put16(blob, (unsigned int)files[i].name.size());
-		blob += files[i].name;
-		put32(blob, (unsigned int)raw.size());
-		put32(blob, (unsigned int)packed.size());
-		blob += packed;
+		if (!packFile(blob, dir + "/" + files[i].name, files[i].name)) return false;
 		if (blob.size() > MAX_BLOB) return true; // caller checks the size
+	}
+	for (size_t i = 0; i < nether.size(); ++i) {
+		if (!packFile(blob, dir + "/" + NETHER_DIR + "/" + nether[i].name, std::string(NETHER_DIR) + "/" + nether[i].name)) return false;
+		if (blob.size() > MAX_BLOB) return true;
 	}
 	return true;
 }
@@ -478,13 +612,23 @@ bool safeName(const std::string& n) {
 	return true;
 }
 
+// a name inside the container: a plain file name, or "DIM-1/<file name>"
+bool safeEntryName(const std::string& n) {
+	const std::string pre = std::string(NETHER_DIR) + "/";
+	if (n.compare(0, pre.size(), pre) == 0) return safeName(n.substr(pre.size()));
+	return safeName(n);
+}
+
+struct Out { std::string name, data; };
+
 bool unpackWorld(const std::string& blob, const std::string& dir, unsigned int mtime) {
 	const unsigned char* p = (const unsigned char*)blob.data();
 	size_t n = blob.size();
-	if (n < 8 || memcmp(p, "GSW1", 4) != 0) return false;
+	if (n < 8) return false;
+	const bool lz = memcmp(p, "GSW2", 4) == 0;
+	if (!lz && memcmp(p, "GSW1", 4) != 0) return false;
 	unsigned int count = get32(p + 4);
 	if (count > 64) return false;
-	struct Out { std::string name, data; };
 	std::vector<Out> outs;
 	size_t pos = 8;
 	for (unsigned int i = 0; i < count; ++i) {
@@ -493,12 +637,15 @@ bool unpackWorld(const std::string& blob, const std::string& dir, unsigned int m
 		if (pos + nl + 8 > n) return false;
 		Out o; o.name.assign((const char*)p + pos, nl); pos += nl;
 		unsigned int rawLen = get32(p + pos), packedLen = get32(p + pos + 4); pos += 8;
-		if (pos + packedLen > n || rawLen > 256u * 1024 * 1024 || !safeName(o.name)) return false;
-		if (!rleDecode(p + pos, packedLen, rawLen, o.data)) return false;
+		if (packedLen > n - pos || rawLen > 256u * 1024 * 1024 || !safeEntryName(o.name)) return false;
+		if (!(lz ? lzDecompress(p + pos, packedLen, rawLen, o.data) : rleDecode(p + pos, packedLen, rawLen, o.data))) return false;
 		pos += packedLen;
 		outs.push_back(o);
 	}
 	CreateDirectoryA(dir.c_str(), NULL);
+	bool hasNether = false;
+	for (size_t i = 0; i < outs.size(); ++i) if (outs[i].name.find('/') != std::string::npos) hasNether = true;
+	if (hasNether) CreateDirectoryA((dir + "/" + NETHER_DIR).c_str(), NULL);
 	// write everything to temporary names first, then swap in
 	for (size_t i = 0; i < outs.size(); ++i) {
 		FILE* f = fopen((dir + "/" + outs[i].name + ".gs_tmp").c_str(), "wb");
@@ -517,6 +664,8 @@ bool unpackWorld(const std::string& blob, const std::string& dir, unsigned int m
 			CloseHandle(h);
 		}
 	}
+	// a world uploaded without a Nether must not keep an old "player is in the Nether" marker
+	if (!hasNether) DeleteFileA((dir + "/" + NETHER_DIR + "/active").c_str());
 	return true;
 }
 
@@ -572,11 +721,11 @@ std::string libFolderName(const std::string& worldsDir, const std::string& title
 // ---------- operations ----------
 struct RemoteWorld { std::string id; unsigned int mtime, size; };
 
-// action "list" (worlds, rows "W") or "slist" (screenshots, rows "S")
+// action "list" (worlds, rows "W"), "slist" (screenshots, rows "S") or "plist" (camera photos, rows "P")
 bool fetchList(const std::string& action, std::vector<RemoteWorld>& out, std::string& err) {
 	Reply r = apiCall(action, "", NULL, NULL);
 	if (!r.ok) { err = r.err; return false; }
-	const std::string prefix = action == "list" ? "W\t" : "S\t";
+	const std::string prefix = action == "list" ? "W\t" : (action == "plist" ? "P\t" : "S\t");
 	size_t pos = 0;
 	while (pos < r.body.size()) {
 		size_t nl = r.body.find('\n', pos);
@@ -627,7 +776,12 @@ std::string logged(const std::string& what, const std::string& id, const std::st
 // returns "" on success, otherwise an error code
 std::string uploadWorld(const std::string& worldsDir, const LocalWorld& w) {
 	std::string blob;
-	if (!packWorld(worldsDir + "/" + w.id, blob)) return logged("UPLOAD world", w.id, "io");
+	if (!packWorld(worldsDir + "/" + w.id, blob, true)) return logged("UPLOAD world", w.id, "io");
+	if (blob.size() > MAX_BLOB) {
+		// with the Nether the world is too big: still sync the overworld on its own
+		logLine("UPLOAD world '" + w.id + "' with the Nether is too big, uploading without it");
+		if (!packWorld(worldsDir + "/" + w.id, blob, false)) return logged("UPLOAD world", w.id, "io");
+	}
 	if (blob.size() > MAX_BLOB) return logged("UPLOAD world", w.id, "too_big");
 	Reply r = apiCall("put", "&w=" + urlEncode(acpToUtf8(w.id)) + "&m=" + toStr(w.mtime), &blob, "application/octet-stream");
 	return logged("UPLOAD world", w.id, r.ok ? "" : r.err);
@@ -657,23 +811,30 @@ void listShots(const std::string& dir, std::vector<FileEntry>& out) {
 	for (size_t i = 0; i < all.size(); ++i) if (isImageName(all[i].name)) out.push_back(all[i]);
 }
 
-std::string uploadShot(const std::string& dir, const FileEntry& f) {
+// photo = a picture of the in-game camera (games/com.mojang/photos, the "Portfolio" of the site) instead of a screenshot
+std::string uploadShot(const std::string& dir, const FileEntry& f, bool photo = false) {
+	const char* what = photo ? "UPLOAD photo" : "UPLOAD shot";
 	std::string data;
-	if (!readFile(dir + "/" + f.name, data)) return logged("UPLOAD shot", f.name, "io");
+	if (!readFile(dir + "/" + f.name, data)) return logged(what, f.name, "io");
 	if (data.size() > 600u * 1024) { // old screenshots are stored uncompressed: shrink them for the upload (the file on disk stays as it is)
 		std::string shrunk; // 'small' is a macro in rpcndr.h
 		if (pngutil::recompress(data, shrunk) && shrunk.size() < data.size()) data.swap(shrunk);
 	}
-	if (data.size() > MAX_SHOT) return logged("UPLOAD shot", f.name, "too_big");
-	Reply r = apiCall("sput", "&w=" + urlEncode(acpToUtf8(f.name)) + "&m=" + toStr(f.mtime), &data, "application/octet-stream");
-	return logged("UPLOAD shot", f.name, r.ok ? "" : r.err);
+	if (data.size() > MAX_SHOT) return logged(what, f.name, "too_big");
+	Reply r = apiCall(photo ? "pput" : "sput", "&w=" + urlEncode(acpToUtf8(f.name)) + "&m=" + toStr(f.mtime), &data, "application/octet-stream");
+	return logged(what, f.name, r.ok ? "" : r.err);
 }
 
-std::string downloadShot(const std::string& dir, const RemoteWorld& w) {
-	if (!safeName(w.id) || !isImageName(w.id)) return logged("DOWNLOAD shot", w.id, "bad_data");
+std::string downloadShot(const std::string& dir, const RemoteWorld& w, bool photo = false) {
+	const char* what = photo ? "DOWNLOAD photo" : "DOWNLOAD shot";
+	if (!safeName(w.id) || !isImageName(w.id)) return logged(what, w.id, "bad_data");
 	std::string blob;
-	std::string e = fetchBlob("sget", w.id, blob);
+	std::string e = fetchBlob(photo ? "pget" : "sget", w.id, blob);
 	if (e.empty()) {
+		if (photo) { // .../games/com.mojang/photos may not exist yet (the parent folders do)
+			CreateDirectoryA((g_root + "/games").c_str(), NULL);
+			CreateDirectoryA((g_root + "/games/com.mojang").c_str(), NULL);
+		}
 		CreateDirectoryA(dir.c_str(), NULL);
 		std::string dst = dir + "/" + w.id;
 		FILE* f = fopen(dst.c_str(), "wb");
@@ -688,10 +849,40 @@ std::string downloadShot(const std::string& dir, const RemoteWorld& w) {
 			}
 		}
 	}
-	return logged("DOWNLOAD shot", w.id, e);
+	return logged(what, w.id, e);
 }
 
 void authFailed() { Lock l; g_token.clear(); g_user.clear(); saveSession(); setStatus("gs.status.expired"); }
+
+// Screenshots (photo == false) or camera photos (photo == true): they never change after they are taken,
+// so only the ones the other side does not have yet are copied.
+void syncImages(const Task& t, bool photo, bool doUp, bool doDown, bool force, int& up, int& down, int& failed, std::string& lastErr) {
+	const std::string& dir = photo ? t.photosDir : t.shotsDir;
+	std::vector<RemoteWorld> rs; std::vector<FileEntry> ls;
+	std::string e2;
+	if (!fetchList(photo ? "plist" : "slist", rs, e2)) {
+		if (photo && e2 == "bad_action") return; // the site has not been updated to the version with the portfolio yet
+		++failed; lastErr = e2;
+		return;
+	}
+	listShots(dir, ls);
+	if (doUp) for (size_t i = 0; i < ls.size(); ++i) {
+		bool has = false;
+		for (size_t j = 0; j < rs.size(); ++j) if (rs[j].id == ls[i].name) has = true;
+		if (has && !force) continue;
+		setStatus("gs.status.uploading", ls[i].name);
+		std::string e = uploadShot(dir, ls[i], photo);
+		if (e.empty()) ++up; else { ++failed; lastErr = e; }
+	}
+	if (doDown) for (size_t j = 0; j < rs.size(); ++j) {
+		bool has = false;
+		for (size_t i = 0; i < ls.size(); ++i) if (ls[i].name == rs[j].id) has = true;
+		if (has && !force) continue;
+		setStatus("gs.status.downloading", rs[j].id);
+		std::string e = downloadShot(dir, rs[j], photo);
+		if (e.empty()) ++down; else { ++failed; lastErr = e; }
+	}
+}
 
 void runSync(const Task& t, bool doUp, bool doDown, bool force) {
 	setStatus("gs.status.working");
@@ -735,28 +926,8 @@ void runSync(const Task& t, bool doUp, bool doDown, bool force) {
 	}
 
 	if (t.shots) {
-		// screenshots never change after they are taken: copy the ones the other side does not have yet
-		std::vector<RemoteWorld> rs; std::vector<FileEntry> ls;
-		std::string e2;
-		if (fetchList("slist", rs, e2)) {
-			listShots(t.shotsDir, ls);
-			if (doUp) for (size_t i = 0; i < ls.size(); ++i) {
-				bool has = false;
-				for (size_t j = 0; j < rs.size(); ++j) if (rs[j].id == ls[i].name) has = true;
-				if (has && !force) continue;
-				setStatus("gs.status.uploading", ls[i].name);
-				std::string e = uploadShot(t.shotsDir, ls[i]);
-				if (e.empty()) ++up; else { ++failed; lastErr = e; }
-			}
-			if (doDown) for (size_t j = 0; j < rs.size(); ++j) {
-				bool has = false;
-				for (size_t i = 0; i < ls.size(); ++i) if (ls[i].name == rs[j].id) has = true;
-				if (has && !force) continue;
-				setStatus("gs.status.downloading", rs[j].id);
-				std::string e = downloadShot(t.shotsDir, rs[j]);
-				if (e.empty()) ++down; else { ++failed; lastErr = e; }
-			}
-		} else { ++failed; lastErr = e2; }
+		syncImages(t, false, doUp, doDown, force, up, down, failed, lastErr);
+		syncImages(t, true, doUp, doDown, force, up, down, failed, lastErr);
 	}
 	std::string summary = "^" + toStr(up) + " v" + toStr(down);
 	if (failed) setStatus("gs.status.partial", summary + " / " + errorText(lastErr));
@@ -769,8 +940,10 @@ void runRefresh(const Task& t) {
 	std::vector<RemoteWorld> rw, rs; std::string err;
 	if (!fetchList("list", rw, err)) { if (err == "auth") authFailed(); else setStatus("gs.status.error", errorText(err)); return; }
 	fetchList("slist", rs, err); // old servers without screenshots just give an empty list
+	std::vector<RemoteWorld> rp; fetchList("plist", rp, err); // ... and without the portfolio
 	std::vector<LocalWorld> lw; listWorlds(t.worldsDir, lw);
 	std::vector<FileEntry> ls; listShots(t.shotsDir, ls);
+	std::vector<FileEntry> lp; listShots(t.photosDir, lp);
 
 	std::vector<GsItem> items;
 	for (size_t i = 0; i < lw.size(); ++i) {
@@ -790,6 +963,15 @@ void runRefresh(const Task& t) {
 		bool found = false;
 		for (size_t i = 0; i < items.size(); ++i) if (items[i].kind == 1 && items[i].id == rs[j].id) { items[i].remote = true; items[i].rmtime = rs[j].mtime; found = true; }
 		if (!found) { GsItem it; it.kind = 1; it.id = rs[j].id; it.local = false; it.remote = true; it.lmtime = 0; it.rmtime = rs[j].mtime; it.size = rs[j].size; items.push_back(it); }
+	}
+	for (size_t i = 0; i < lp.size(); ++i) {
+		GsItem it; it.kind = 3; it.id = lp[i].name; it.local = true; it.remote = false; it.lmtime = lp[i].mtime; it.rmtime = 0; it.size = 0;
+		items.push_back(it);
+	}
+	for (size_t j = 0; j < rp.size(); ++j) {
+		bool found = false;
+		for (size_t i = 0; i < items.size(); ++i) if (items[i].kind == 3 && items[i].id == rp[j].id) { items[i].remote = true; items[i].rmtime = rp[j].mtime; found = true; }
+		if (!found) { GsItem it; it.kind = 3; it.id = rp[j].id; it.local = false; it.remote = true; it.lmtime = 0; it.rmtime = rp[j].mtime; it.size = rp[j].size; items.push_back(it); }
 	}
 	// worlds from the web library (old servers do not know "liblist": just no items)
 	{
@@ -830,7 +1012,7 @@ void runTransfer(const Task& t) {
 		if (t.selUp) {
 			if (!it.local) continue;
 			if (it.kind == 0) { LocalWorld w; w.id = it.id; w.mtime = it.lmtime; e = uploadWorld(t.worldsDir, w); }
-			else { FileEntry f; f.name = it.id; f.mtime = it.lmtime; e = uploadShot(t.shotsDir, f); }
+			else { FileEntry f; f.name = it.id; f.mtime = it.lmtime; e = it.kind == 3 ? uploadShot(t.photosDir, f, true) : uploadShot(t.shotsDir, f); }
 		} else {
 			if (!it.remote) continue;
 			if (it.kind == 2) {
@@ -848,6 +1030,7 @@ void runTransfer(const Task& t) {
 			}
 			RemoteWorld w; w.id = it.id; w.mtime = it.rmtime; w.size = it.size;
 			if (it.kind == 0) { if (t.levelOpen) { ++skippedOpen; continue; } e = downloadWorld(t.worldsDir, w); }
+			else if (it.kind == 3) e = downloadShot(t.photosDir, w, true);
 			else e = downloadShot(t.shotsDir, w);
 		}
 		if (e.empty()) ++ok; else { ++failed; lastErr = e; if (e == "auth") { authFailed(); return; } }
@@ -913,7 +1096,7 @@ bool startTask(Task* t, bool queueIfBusy) {
 Task* newTask(Op op, Minecraft* mc) {
 	Task* t = new Task();
 	t->op = op;
-	{ Lock l; t->worldsDir = g_worldsDir; t->shotsDir = g_root + "/screenshots"; t->shots = g_shots; }
+	{ Lock l; t->worldsDir = g_worldsDir; t->shotsDir = g_root + "/screenshots"; t->photosDir = g_root + "/games/com.mojang/photos"; t->shots = g_shots; }
 	t->selUp = true; t->quiet = false; t->playing = false;
 	t->levelOpen = mc && mc->level != NULL;
 	return t;
@@ -1028,7 +1211,7 @@ void Gamespace::heartbeat(Minecraft* mc) {
 	startTask(t, false);
 }
 
-#else // ---- other platforms: the feature is not available ----
+#elif !defined(MCPE_WEB) // ---- other platforms: the feature is not available (the browser build has GamespaceWeb.cpp) ----
 
 Gamespace& Gamespace::get() { static Gamespace g; return g; }
 bool Gamespace::includeShots() { return false; }

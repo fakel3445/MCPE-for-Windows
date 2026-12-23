@@ -1,5 +1,6 @@
 #include "GamespaceSelectScreen.h"
 #include "OptionsScreen.h"
+#include "GamespaceScreen.h"
 #include "../Font.h"
 #include "../../Minecraft.h"
 #include "../../../locale/I18n.h"
@@ -8,17 +9,16 @@
 #include <ctime>
 #include <cstdio>
 
-static const int ROW_H = 14;
-
 GamespaceSelectScreen::GamespaceSelectScreen()
-:	bHeader(0, ""),
-	bBack(1, I18n::get("gui.back")),
+:	bBack(1, "Back"),
 	bAll(2, I18n::get("gs.pick.all")),
 	bUp(3, I18n::get("gs.pick.up")),
 	bDown(4, I18n::get("gs.pick.down")),
 	bRefresh(5, I18n::get("gs.pick.refresh")),
 	bPrev(6, "<"),
 	bNext(7, ">"),
+	headerH(22), panelX(7), panelY(28), panelW(100), panelH(100),
+	listTop(30), listBottom(100), rowH(14), statusY(100),
 	loaded(false),
 	pendingRefresh(false),
 	page(0)
@@ -27,7 +27,6 @@ GamespaceSelectScreen::GamespaceSelectScreen()
 
 void GamespaceSelectScreen::init()
 {
-	buttons.push_back(&bHeader);
 	buttons.push_back(&bBack);
 	buttons.push_back(&bAll);
 	buttons.push_back(&bUp);
@@ -38,30 +37,59 @@ void GamespaceSelectScreen::init()
 	Gamespace::get().refreshItems(minecraft);
 }
 
-void GamespaceSelectScreen::setupPositions()
+float GamespaceSelectScreen::rowScale()
 {
-	bBack.x = 0; bBack.y = 0;
-	bAll.width = 60; bAll.x = width - bAll.width; bAll.y = 0;
-	bHeader.x = bBack.width; bHeader.y = 0;
-	bHeader.width = width - bBack.width - bAll.width;
-
-	const int by = height - 24;
-	bPrev.width = 24; bNext.width = 24;
-	bPrev.x = 0; bPrev.y = by;
-	bNext.x = width - 24; bNext.y = by;
-	int mid = width - 48;
-	int w = mid / 3;
-	bUp.width = w; bDown.width = w; bRefresh.width = mid - 2 * w;
-	bUp.x = 24; bDown.x = 24 + w; bRefresh.x = 24 + 2 * w;
-	bUp.y = bDown.y = bRefresh.y = by;
+	return Ui072::textScale(minecraft);
 }
 
-int GamespaceSelectScreen::listTop() { return 28; }
+void GamespaceSelectScreen::setupPositions()
+{
+	const float k = Ui072::k(width);
+	headerH = (int)(22 * k);
+	const int hb = headerH - 6;
+	bBack.x = 3; bBack.y = 3; bBack.width = (int)(33 * k); bBack.height = hb;
+	bAll.width = (int)(40 * k); bAll.height = hb; bAll.y = 3; bAll.x = width - 3 - bAll.width;
+
+	panelX = (int)(7 * k);
+	panelY = headerH + (int)(5 * k);
+	panelW = width - panelX * 2;
+	panelH = height - panelY - (int)(4 * k);
+
+	// buttons along the bottom edge of the panel: < upload download refresh >
+	const int bh = (int)(20 * k);
+	const int by = panelY + panelH - 6 - bh;
+	const int gap = 4;
+	const int arrowW = bh;
+	const int inner = panelW - 12;
+	const int mid = inner - 2 * arrowW - 4 * gap;
+	const int w = mid / 3;
+	int x = panelX + 6;
+	bPrev.x = x; bPrev.width = arrowW; x += arrowW + gap;
+	bUp.x = x; bUp.width = w; x += w + gap;
+	bDown.x = x; bDown.width = w; x += w + gap;
+	bRefresh.x = x; bRefresh.width = mid - 2 * w; x += bRefresh.width + gap;
+	bNext.x = x; bNext.width = arrowW;
+	bPrev.y = bUp.y = bDown.y = bRefresh.y = bNext.y = by;
+	bPrev.height = bUp.height = bDown.height = bRefresh.height = bNext.height = bh;
+
+	const float sc = rowScale();
+	const int statusH = (int)(8 * sc) + 4;
+	statusY = by - 3 - statusH / 2;
+	listBottom = by - 3 - statusH;
+	listTop = panelY + 4;
+	rowH = (int)(8 * sc) + 7;
+}
 
 int GamespaceSelectScreen::rowsPerPage()
 {
-	int n = (height - 24 - 12 - listTop()) / ROW_H; // room for the status line above the buttons
+	int n = (listBottom - listTop) / rowH;
 	return n < 1 ? 1 : n;
+}
+
+int GamespaceSelectScreen::pageCount()
+{
+	const int per = rowsPerPage();
+	return items.empty() ? 1 : ((int)items.size() + per - 1) / per;
 }
 
 void GamespaceSelectScreen::tick()
@@ -92,7 +120,7 @@ std::vector<GsItem> GamespaceSelectScreen::selected(bool forUpload)
 
 void GamespaceSelectScreen::goBack()
 {
-	minecraft->setScreen(new OptionsScreen());
+	minecraft->setScreen(new GamespaceScreen());
 }
 
 bool GamespaceSelectScreen::handleBackEvent(bool isDown)
@@ -107,9 +135,16 @@ void GamespaceSelectScreen::keyPressed(int eventKey)
 	super::keyPressed(eventKey);
 }
 
+void GamespaceSelectScreen::mouseWheel(int dy)
+{
+	const int pages = pageCount();
+	if (dy > 0 && page > 0) --page;
+	else if (dy < 0 && page + 1 < pages) ++page;
+}
+
 void GamespaceSelectScreen::buttonClicked(Button* button)
 {
-	const int pages = items.empty() ? 1 : ((int)items.size() + rowsPerPage() - 1) / rowsPerPage();
+	const int pages = pageCount();
 	if (button == &bBack) goBack();
 	else if (button == &bPrev) { if (page > 0) --page; }
 	else if (button == &bNext) { if (page + 1 < pages) ++page; }
@@ -139,8 +174,8 @@ void GamespaceSelectScreen::mouseClicked(int x, int y, int buttonNum)
 		const int per = rowsPerPage();
 		const int first = page * per;
 		for (int r = 0; r < per && first + r < (int)items.size(); ++r) {
-			const int ry = listTop() + r * ROW_H;
-			if (y >= ry && y < ry + ROW_H && x >= 4 && x < width - 4) {
+			const int ry = listTop + r * rowH;
+			if (y >= ry && y < ry + rowH && x >= panelX + 4 && x < panelX + panelW - 4) {
 				checked[first + r] = checked[first + r] ? 0 : 1;
 				return;
 			}
@@ -162,56 +197,75 @@ static std::string dateText(unsigned int t)
 
 void GamespaceSelectScreen::render(int xm, int ym, float a)
 {
-	renderBackground();
-	bHeader.msg = I18n::get("gs.pick.title");
-	super::render(xm, ym, a);
+	Ui072& ui = Ui072::g();
+	ui.background(minecraft, width, height);
+	ui.panel(panelX, panelY, panelW, panelH);
 
-	Font* font = minecraft->font;
+	int gx, gy;
+	ui072Mouse(xm, ym, gx, gy);
+	const float sc = rowScale();
 	const int per = rowsPerPage();
-	const int pages = items.empty() ? 1 : ((int)items.size() + per - 1) / per;
+	const int pages = pageCount();
 	if (page >= pages) page = pages - 1;
+	if (page < 0) page = 0;
+	bPrev.active = page > 0;
+	bNext.active = page + 1 < pages;
 
+	const int left = panelX + 8, right = panelX + panelW - 8;
+	ui.clip(minecraft, panelX + 2, panelY + 2, panelW - 4, listBottom - panelY - 2);
 	if (!loaded) {
-		drawString(font, Gamespace::get().statusText(), 8, listTop() + 4, 0xffffd060);
+		ui.text(minecraft, Ui072::fit(minecraft, Gamespace::get().statusText(), right - left, sc), left, listTop + rowH / 2, 0xffffe070, sc);
 	} else if (items.empty()) {
-		drawString(font, I18n::get("gs.pick.empty"), 8, listTop() + 4, 0xffcccccc);
+		ui.text(minecraft, Ui072::fit(minecraft, I18n::get("gs.pick.empty"), right - left, sc), left, listTop + rowH / 2, Ui072::TEXT_DIM, sc);
 	} else {
 		const int first = page * per;
-		const std::string tagW = I18n::get("gs.tag.world"), tagS = I18n::get("gs.tag.shot"), tagL = I18n::get("gs.tag.lib"), markL = I18n::get("gs.tag.libmark");
+		const std::string tagW = I18n::get("gs.tag.world"), tagS = I18n::get("gs.tag.shot"), tagL = I18n::get("gs.tag.lib"), markL = I18n::get("gs.tag.libmark"), tagP = I18n::get("gs.tag.photo");
 		const std::string pc = I18n::get("gs.tag.pc"), web = I18n::get("gs.tag.web");
+		const int cb = rowH - 6;
 		for (int r = 0; r < per && first + r < (int)items.size(); ++r) {
 			const int i = first + r;
 			const GsItem& it = items[i];
-			const int ry = listTop() + r * ROW_H;
-			if (r % 2 == 0) fill(4, ry, width - 4, ry + ROW_H, 0x30ffffff);
-			// checkbox
-			fill(8, ry + 2, 18, ry + 12, 0xffffffff);
-			fill(9, ry + 3, 17, ry + 11, checked[i] ? 0xff35a035 : 0xff202020);
+			const int ry = listTop + r * rowH;
+			const int cy = ry + rowH / 2;
+			const bool hover = gx >= panelX + 4 && gx < panelX + panelW - 4 && gy >= ry && gy < ry + rowH;
+			if (hover) fill(panelX + 4, ry, panelX + panelW - 4, ry + rowH, 0x30ffffff);
+			else if (r % 2 == 0) fill(panelX + 4, ry, panelX + panelW - 4, ry + rowH, 0x18ffffff);
+
+			// checkbox: dark box, green square inside when ticked
+			ui.field(left, ry + 3, cb, cb, hover);
+			if (checked[i]) fill(left + 2, ry + 5, left + cb - 2, ry + 3 + cb - 2, 0xff4fbf4f);
+
 			// right side: where the item exists (+ date)
-			std::string where = (it.local ? pc : std::string()) + ((it.local && it.remote) ? "+" : "") + (it.remote ? (it.kind == 2 ? markL : web) : std::string());
-			std::string date = dateText(it.local ? it.lmtime : it.rmtime);
-			int rw = font->width(where) + 6;
-			int dw = font->width(date) + 6;
-			const bool showDate = width > 230;
-			int rightEdge = width - 8;
-			font->draw(where, (float)(rightEdge - font->width(where)), (float)(ry + 3), 0xff90d0ff, false);
-			if (showDate) font->draw(date, (float)(rightEdge - rw - font->width(date)), (float)(ry + 3), 0xffa0a0a0, false);
-			// name (cut to fit)
-			std::string tag = it.kind == 0 ? tagW : (it.kind == 1 ? tagS : tagL);
-			std::string name = it.kind == 2 ? tag + ": " + it.title + " (" + it.author + ")" : tag + ": " + it.id;
-			int maxW = width - 8 - 24 - rw - (showDate ? dw : 0) - 6;
-			while (name.length() > 4 && font->width(name) > maxW) name.erase(name.length() - 1);
-			font->draw(name, 24.0f, (float)(ry + 3), it.kind == 0 ? 0xffffffff : (it.kind == 1 ? 0xffffe080 : 0xff90ee90), false);
+			const std::string where = (it.local ? pc : std::string()) + ((it.local && it.remote) ? "+" : "") + (it.remote ? (it.kind == 2 ? markL : web) : std::string());
+			const std::string date = dateText(it.local ? it.lmtime : it.rmtime);
+			const int ww = Ui072::textWidth(minecraft, where, sc);
+			const int dw = Ui072::textWidth(minecraft, date, sc);
+			const bool showDate = panelW > 230 + 60 * (sc - 1.0f);
+			ui.text(minecraft, where, right - ww, cy, 0xff90d0ff, sc);
+			if (showDate) ui.text(minecraft, date, right - ww - 8 - dw, cy, 0xffc9bfba, sc);
+
+			// name, cut to fit
+			const std::string tag = it.kind == 0 ? tagW : (it.kind == 1 ? tagS : (it.kind == 3 ? tagP : tagL));
+			const std::string name = it.kind == 2 ? tag + ": " + it.title + " (" + it.author + ")" : tag + ": " + it.id;
+			const int nameX = left + cb + 6;
+			const int maxW = right - ww - (showDate ? dw + 8 : 0) - 8 - nameX;
+			ui.text(minecraft, Ui072::fit(minecraft, name, maxW, sc), nameX, cy,
+				it.kind == 0 ? 0xffffffff : (it.kind == 1 ? 0xffffe080 : (it.kind == 3 ? 0xffffb0e0 : 0xff90ee90)), sc);
 		}
 	}
+	ui.clipOff();
 
-	// status + page line above the buttons
+	// status on the left, page number on the right, just above the buttons
 	std::string st = Gamespace::get().statusText();
 	if (Gamespace::get().busy()) st += "...";
 	char pg[32]; sprintf(pg, "%d/%d", page + 1, pages);
-	std::string pgs = pg;
-	int pgw = font->width(pgs);
-	while (st.length() > 1 && font->width(st) > width - pgw - 24) st.erase(st.length() - 1);
-	drawString(font, st, 6, height - 24 - 10, 0xffffd060);
-	drawString(font, pgs, width - pgw - 6, height - 24 - 10, 0xffcccccc);
+	const std::string pgs = pg;
+	const int pgw = Ui072::textWidth(minecraft, pgs, sc);
+	ui.text(minecraft, Ui072::fit(minecraft, st, right - left - pgw - 8, sc), left, statusY, 0xffffe070, sc);
+	ui.text(minecraft, pgs, right - pgw, statusY, Ui072::TEXT_DIM, sc);
+
+	ui.header(width, headerH);
+	ui.textCentered(minecraft, I18n::get("gs.pick.title"), width / 2, headerH / 2, Ui072::TEXT);
+
+	super::render(xm, ym, a);
 }

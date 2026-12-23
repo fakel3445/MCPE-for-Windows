@@ -57,7 +57,7 @@ void KeyboardInput::tick( Player* player )
 	wantUp = flying && jumping;
 	wantDown = flying && sneaking;
 
-	if (keys[KEY_CRAFT])
+	if (player && keys[KEY_CRAFT])
 		player->startCrafting((int)player->x, (int)player->y, (int)player->z, Recipe::SIZE_2X2);
 
 	//printf("\n>- %f %f\n", xa, ya);

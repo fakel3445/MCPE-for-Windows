@@ -6,6 +6,8 @@
 #include "Tile.h"
 #include "../material/Material.h"
 #include "../LightLayer.h"
+#include "../Level.h"
+#include "../dimension/Dimension.h"
 #include "../../../util/Random.h"
 
 class IceTile: public Tile
@@ -20,6 +22,7 @@ public:
     }
 
     void playerDestroy(Level* level, Player* player, int x, int y, int z, int data) {
+        if (level->dimension != NULL && level->dimension->ultraWarm) return;	// ice just disappears in the Nether
         const Material* below = level->getMaterial(x, y - 1, z);
         if (below->blocksMotion() || below->isLiquid()) {
             level->setTile(x, y, z, Tile::water->id);
@@ -33,7 +36,10 @@ public:
     void tick(Level* level, int x, int y, int z, Random* random) {
         if (level->getBrightness(LightLayer::Block, x, y, z) > 11 - Tile::lightBlock[id]) {
             this->spawnResources(level, x, y, z, level->getData(x, y, z));
-            level->setTile(x, y, z, Tile::calmWater->id);
+            if (level->dimension != NULL && level->dimension->ultraWarm)
+                level->setTile(x, y, z, 0);	// no water in the Nether
+            else
+                level->setTile(x, y, z, Tile::calmWater->id);
         }
     }
 };

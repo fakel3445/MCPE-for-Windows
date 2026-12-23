@@ -5,6 +5,7 @@
 
 class Level;
 class Player;
+class Mob;
 class EntityPos;
 class Material;
 class ItemEntity;
@@ -116,6 +117,11 @@ public:
 	virtual bool load(CompoundTag* entityTag);
 	virtual SynchedEntityData* getEntityData();
 	virtual const SynchedEntityData* getEntityData() const;
+
+	// Something that can be ridden (boat, saddled pig, minecart): the entity id of
+	// its rider (0 = nobody; kept in sync with the guests) and where the rider sits.
+	virtual int getRiderId() { return 0; }
+	virtual void positionRider(Mob* rider) {}
 
 	__inline bool isEntityType(int type) { return getEntityTypeId() == type; }
 	virtual int getEntityTypeId() const = 0;

@@ -3,6 +3,7 @@
 
 //package net.minecraft.client.renderer.entity;
 
+#include "MobRenderer.h"
 #include "../../model/Model.h"
 #include "../../../world/entity/animal/Pig.h"
 
@@ -13,17 +14,23 @@ public:
     PigRenderer(Model* model, Model* armor, float shadow)
 	:	super(model, shadow)
 	{
-       // setArmor(armor);
+		setArmor(armor);
     }
 
-    //void render(Entity* mob, float x, float y, float z, float rot, float a) {
-    //    super::render(mob, x, y, z, rot, a);
-    //}    
+	~PigRenderer() {
+		delete getArmor();
+	}
+
 protected:
-	//int prepareArmor(Entity* pig, int layer, float a) {
-	//	bindTexture("/mob/saddle.png");
-	//	return (layer == 0 && pig->hasSaddle()) ? 1 : -1;
-	//}
+	// the saddle is drawn as a second, slightly larger pig model on top
+	int prepareArmor(Mob* mob, int layer, float a) {
+		Pig* pig = (Pig*) mob;
+		if (layer == 0 && pig->hasSaddle()) {
+			bindTexture("mob/saddle.png");
+			return 1;
+		}
+		return -1;
+	}
 };
 
 #endif /*NET_MINECRAFT_CLIENT_RENDERER_ENTITY__PigRenderer_H__*/

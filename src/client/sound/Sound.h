@@ -61,7 +61,7 @@ private:
 	mutable char* buffer;
 };
 
-#if !defined(PRE_ANDROID23) && !defined(__APPLE__) && !defined(RPI)
+#if !defined(PRE_ANDROID23) && !(defined(__APPLE__) && !defined(MCPE_MAC)) && !defined(RPI)
 
 extern SoundDesc SA_cloth1;
 extern SoundDesc SA_cloth2;
